@@ -19,7 +19,7 @@ from fractions import Fraction
 from typing import Any, Sequence
 
 import numpy as np
-from scipy.optimize import linprog, minimize
+from scipy.optimize import linprog
 
 
 def to_fraction(x: int | str | Fraction | float) -> Fraction:
@@ -380,13 +380,71 @@ def variance_float(panel: PanelSpec, W: np.ndarray) -> float:
 # ---------------------------------------------------------------------------
 
 
+HIGHS_TIGHT_OPTIONS: dict[str, Any] = {
+    "primal_feasibility_tolerance": 1e-10,
+    "dual_feasibility_tolerance": 1e-10,
+    "ipm_optimality_tolerance": 1e-12,
+}
+
+
+def _solve_lp_highs(
+    c: np.ndarray,
+    A_ub: np.ndarray | None = None,
+    b_ub: np.ndarray | None = None,
+    A_eq: np.ndarray | None = None,
+    b_eq: np.ndarray | None = None,
+    bounds: Any = None,
+) -> Any:
+    """Solve LP with HiGHS dual simplex under tight 1e-10/1e-12 tolerances (fallback to highs)."""
+    res = linprog(
+        c,
+        A_ub=A_ub,
+        b_ub=b_ub,
+        A_eq=A_eq,
+        b_eq=b_eq,
+        bounds=bounds,
+        method="highs-ds",
+        options=HIGHS_TIGHT_OPTIONS,
+    )
+    if not res.success:
+        res = linprog(
+            c,
+            A_ub=A_ub,
+            b_ub=b_ub,
+            A_eq=A_eq,
+            b_eq=b_eq,
+            bounds=bounds,
+            method="highs",
+            options=HIGHS_TIGHT_OPTIONS,
+        )
+    return res
+
+
+def _max_abs_delta_bound(T: int, gc: int, eps: float, M: float) -> np.ndarray:
+    """
+    Rigorous analytic upper bound on |delta_{c,t}| for every delta_c in Delta_c(eps, M):
+    - For t < g_c: |delta_{c,t}| <= eps.
+    - For t >= g_c (k = t - (g_c - 1) >= 1): |delta_{c,g_c-1} - delta_{c,g_c-2}| <= 2*eps
+      (since g_c >= 2), so |delta_{c,t}| <= eps + 2*k*eps + (k*(k+1)/2)*M.
+    """
+    bound = np.empty(T, dtype=np.float64)
+    for t in range(T):
+        if t < gc:
+            bound[t] = eps
+        else:
+            k = t - (gc - 1)
+            bound[t] = eps + 2.0 * k * eps + 0.5 * k * (k + 1) * M
+    return bound
+
+
 def worst_case_bias_lp(
     panel: PanelSpec, W: np.ndarray, eps: float, M: float
 ) -> dict[str, Any]:
     """
     Solve max_{delta in Delta(eps, M)} sum_{c,t} W_{c,t} delta_{c,t}
-    independently per treated cohort c=1..C using HiGHS, returning both
-    primal witness delta and dual certificate (u, q) with strong duality check.
+    independently per treated cohort c=1..C using HiGHS with tight tolerances
+    (1e-10 primal/dual feasibility, 1e-12 IPM optimality), returning both
+    primal witness delta and certified dual upper bound (u, q).
     """
     T = panel.T
     D2 = second_diff_matrix(T)
@@ -395,20 +453,21 @@ def worst_case_bias_lp(
     dual_q: list[np.ndarray] = []
     total_primal = 0.0
     total_dual = 0.0
+    total_dual_certified = 0.0
+    max_dual_residual = 0.0
 
     for c in range(1, panel.C + 1):
         gc = panel.g[c - 1]
         wc = W[c, :]
 
         # Primal: minimize -wc^T delta_c s.t.
-        #   delta_{c,t} <= eps, -delta_{c,t} <= eps  for t=0..gc-1
-        #   D2 delta_c <= M,   -D2 delta_c <= M
-        # Use explicit bounds for pre-periods + inequality rows for D2.
+        #   -eps <= delta_{c,t} <= eps for t=0..gc-1
+        #   -M <= (D2 delta_c)_k <= M  for k=0..T-3
         bounds = [(-eps, eps) if t < gc else (None, None) for t in range(T)]
         A_ub = np.vstack([D2, -D2])
         b_ub = np.full(2 * (T - 2), M, dtype=np.float64)
 
-        res = linprog(-wc, A_ub=A_ub, b_ub=b_ub, bounds=bounds, method="highs")
+        res = _solve_lp_highs(-wc, A_ub=A_ub, b_ub=b_ub, bounds=bounds)
         if not res.success:
             raise RuntimeError(f"Primal bias LP failed for cohort {c}: {res.message}")
         dc = res.x
@@ -416,10 +475,9 @@ def worst_case_bias_lp(
         delta_opt[c, :] = dc
         total_primal += primal_c
 
-        # Solve Dual LP explicitly:
+        # Dual LP:
         # min_{u+, u-, q+, q- >= 0} eps * sum(u+ + u-) + M * sum(q+ + q-)
         # s.t. P_c^T (u+ - u-) + D2^T (q+ - q-) = wc
-        # Variables: [u+(gc), u-(gc), q+(T-2), q-(T-2)]
         m_pre = gc
         m_d2 = T - 2
         c_dual = np.concatenate([
@@ -430,19 +488,27 @@ def worst_case_bias_lp(
         for t in range(m_pre):
             P_c[t, t] = 1.0
         A_eq = np.hstack([P_c.T, -P_c.T, D2.T, -D2.T])
-        res_d = linprog(c_dual, A_eq=A_eq, b_eq=wc, bounds=(0.0, None), method="highs")
+        res_d = _solve_lp_highs(c_dual, A_eq=A_eq, b_eq=wc, bounds=(0.0, None))
         if not res_d.success:
             raise RuntimeError(f"Dual bias LP failed for cohort {c}: {res_d.message}")
         xd = res_d.x
         uc = xd[:m_pre] - xd[m_pre : 2 * m_pre]
         qc = xd[2 * m_pre : 2 * m_pre + m_d2] - xd[2 * m_pre + m_d2 :]
         dual_c = float(eps * np.sum(np.abs(uc)) + M * np.sum(np.abs(qc)))
+
+        # Rigorous upper bound on any floating-point dual equality residual r_c:
+        recon = P_c.T @ uc + D2.T @ qc
+        r_c = wc - recon
+        max_dual_residual = max(max_dual_residual, float(np.max(np.abs(r_c))))
+        res_bound = float(np.dot(np.abs(r_c), _max_abs_delta_bound(T, gc, eps, M)))
+
         dual_u.append(uc)
         dual_q.append(qc)
         total_dual += dual_c
+        total_dual_certified += dual_c + res_bound
 
     duality_gap = abs(total_primal - total_dual)
-    if duality_gap > 1e-8 * max(1.0, abs(total_primal)):
+    if duality_gap > 1e-9 * max(1.0, abs(total_primal)):
         raise RuntimeError(
             f"LP strong duality gap too large: primal={total_primal}, dual={total_dual}, gap={duality_gap}"
         )
@@ -450,11 +516,46 @@ def worst_case_bias_lp(
     return {
         "bias": total_primal,
         "dual_bias": total_dual,
+        "dual_bias_certified": max(total_primal, total_dual_certified),
         "duality_gap": duality_gap,
+        "max_dual_residual": max_dual_residual,
         "delta": delta_opt,
         "dual_u": dual_u,
         "dual_q": dual_q,
     }
+
+
+def worst_case_bias_pinned_lp(
+    panel: PanelSpec, W: np.ndarray, eps: float, M: float
+) -> dict[str, Any]:
+    """
+    Sensitivity-check LP for the reference-period-pinned set
+    Delta_pin(eps, M) = {delta in Delta(eps, M) : delta_{c, g_c - 1} = 0 for all c >= 1}.
+    """
+    T = panel.T
+    D2 = second_diff_matrix(T)
+    A_ub = np.vstack([D2, -D2])
+    b_ub = np.full(2 * (T - 2), M, dtype=np.float64)
+    delta_opt = np.zeros((panel.C + 1, T), dtype=np.float64)
+    total_primal = 0.0
+    for c in range(1, panel.C + 1):
+        gc = panel.g[c - 1]
+        wc = W[c, :]
+        bounds = []
+        for t in range(T):
+            if t == gc - 1:
+                bounds.append((0.0, 0.0))
+            elif t < gc - 1:
+                bounds.append((-eps, eps))
+            else:
+                bounds.append((None, None))
+        res = _solve_lp_highs(-wc, A_ub=A_ub, b_ub=b_ub, bounds=bounds)
+        if not res.success:
+            raise RuntimeError(f"Pinned primal bias LP failed for cohort {c}: {res.message}")
+        dc = res.x
+        delta_opt[c, :] = dc
+        total_primal += float(np.dot(wc, dc))
+    return {"bias": total_primal, "delta": delta_opt}
 
 
 def verify_bias_certificate_exact(
@@ -525,13 +626,140 @@ def verify_bias_certificate_exact(
     }
 
 
+def _solve_dual_cohort_simplex_exact(
+    T: int, gc: int, wc: list[Fraction], eps: Fraction, M: Fraction
+) -> tuple[list[Fraction], list[Fraction], list[Fraction]]:
+    """
+    Exact-rational (fractions.Fraction) two-phase simplex solver (Bland's rule)
+    for cohort c's dual LP:
+        min_{u+, u-, q+, q- >= 0} eps * sum(u+ + u-) + M * sum(q+ + q-)
+        s.t. P_c^T (u+ - u-) + D2^T (q+ - q-) = wc,
+    returning exact optimal (dc_ex, uc_ex, qc_ex) even on degenerate vertices.
+    """
+    m = T
+    n_pre = gc
+    n_d2 = T - 2
+    n_orig = 2 * n_pre + 2 * n_d2
+
+    # Build constraint matrix A (m x n_orig) and cost vector c_vec (n_orig)
+    cols: list[list[Fraction]] = []
+    costs: list[Fraction] = []
+    # u+, u-
+    for sgn in (Fraction(1), Fraction(-1)):
+        for t in range(n_pre):
+            col = [Fraction(0) for _ in range(m)]
+            col[t] = sgn
+            cols.append(col)
+            costs.append(eps)
+    # q+, q-
+    for sgn in (Fraction(1), Fraction(-1)):
+        for k in range(n_d2):
+            col = [Fraction(0) for _ in range(m)]
+            col[k] = sgn
+            col[k + 1] = -2 * sgn
+            col[k + 2] = sgn
+            cols.append(col)
+            costs.append(M)
+
+    # Ensure rhs >= 0 by flipping row signs where wc[i] < 0
+    row_signs = [Fraction(-1) if wc[i] < 0 else Fraction(1) for i in range(m)]
+    rhs = [wc[i] * row_signs[i] for i in range(m)]
+
+    # Phase 1: add m artificial variables (indices n_orig .. n_orig + m - 1)
+    n_tot = n_orig + m
+    tab = [[Fraction(0) for _ in range(n_tot + 1)] for _ in range(m + 1)]
+    for i in range(m):
+        for j in range(n_orig):
+            tab[i][j] = cols[j][i] * row_signs[i]
+        tab[i][n_orig + i] = Fraction(1)
+        tab[i][n_tot] = rhs[i]
+    basis = [n_orig + i for i in range(m)]
+
+    def pivot(pr: int, pc: int) -> None:
+        piv = tab[pr][pc]
+        for j in range(n_tot + 1):
+            tab[pr][j] /= piv
+        for r in range(m + 1):
+            if r != pr and tab[r][pc] != 0:
+                fac = tab[r][pc]
+                for j in range(n_tot + 1):
+                    tab[r][j] -= fac * tab[pr][j]
+        basis[pr] = pc
+
+    def run_simplex(active_cols: int) -> None:
+        for _ in range(5000):
+            # Bland's rule: smallest index with negative reduced cost
+            enter = next((j for j in range(active_cols) if tab[m][j] < 0), None)
+            if enter is None:
+                return
+            leave = None
+            best_ratio = None
+            for i in range(m):
+                a_ij = tab[i][enter]
+                if a_ij > 0:
+                    ratio = tab[i][n_tot] / a_ij
+                    if (
+                        best_ratio is None
+                        or ratio < best_ratio
+                        or (ratio == best_ratio and basis[i] < basis[leave])  # type: ignore[index]
+                    ):
+                        best_ratio = ratio
+                        leave = i
+            if leave is None:
+                raise RuntimeError("Unbounded dual LP in exact simplex fallback")
+            pivot(leave, enter)
+        raise RuntimeError("Exact simplex fallback exceeded iteration limit")
+
+    # Set Phase 1 objective: minimize sum of artificials -> reduced costs = -sum of rows
+    for j in range(n_orig):
+        tab[m][j] = -sum(tab[i][j] for i in range(m))
+    tab[m][n_tot] = -sum(tab[i][n_tot] for i in range(m))
+    run_simplex(n_tot)
+
+    # Drive out any degenerate artificial variables still in basis
+    for i in range(m):
+        if basis[i] >= n_orig:
+            ent = next((j for j in range(n_orig) if tab[i][j] != 0), None)
+            if ent is not None:
+                pivot(i, ent)
+
+    # Phase 2 objective: minimize sum c_j x_j over original columns
+    for j in range(n_tot + 1):
+        tab[m][j] = Fraction(0)
+    for j in range(n_orig):
+        tab[m][j] = costs[j]
+    for i in range(m):
+        cb = costs[basis[i]] if basis[i] < n_orig else Fraction(0)
+        if cb != 0:
+            for j in range(n_orig):
+                tab[m][j] -= cb * tab[i][j]
+            tab[m][n_tot] -= cb * tab[i][n_tot]
+    run_simplex(n_orig)
+
+    # Extract optimal dual solution (u, q) and simplex multipliers (= optimal primal delta_c!)
+    x_sol = [Fraction(0) for _ in range(n_orig)]
+    for i in range(m):
+        if basis[i] < n_orig:
+            x_sol[basis[i]] = tab[i][n_tot]
+    uc_ex = [x_sol[t] - x_sol[n_pre + t] for t in range(n_pre)]
+    qc_ex = [x_sol[2 * n_pre + k] - x_sol[2 * n_pre + n_d2 + k] for k in range(n_d2)]
+
+    # Reconstruct exact primal delta_c via B^T delta_c = c_B
+    A_B = [[cols[basis[r]][i] for i in range(m)] for r in range(m)]
+    c_B = [costs[basis[r]] for r in range(m)]
+    dc_ex = solve_linear_exact(A_B, c_B)
+    return dc_ex, uc_ex, qc_ex
+
+
 def exact_rational_bias_certificate(
     panel: PanelSpec, W: Sequence[Sequence[Fraction]], eps: Fraction, M: Fraction
 ) -> dict[str, Any]:
     """
-    Construct AND verify an exact-rational primal + dual LP certificate for W
-    by solving the LP in float64 to identify the active basis, then solving
-    the exact rational basis equations (via Fraction) for primal delta and dual (u, q).
+    Construct AND verify an exact-rational primal + dual LP certificate for W.
+    Uses HiGHS float LP only to suggest an active basis, solves exact rational
+    basis equations over Q (with exact-rational simplex fallback for degenerate
+    vertices), and independently certifies primal feasibility, dual feasibility,
+    and exact strong duality (primal_obj == dual_obj) in pure fractions.Fraction.
     """
     eps = to_fraction(eps)
     M = to_fraction(M)
@@ -548,34 +776,33 @@ def exact_rational_bias_certificate(
         dc_f = lp_res["delta"][c]
         uc_f = lp_res["dual_u"][c - 1]
         qc_f = lp_res["dual_q"][c - 1]
+        wc_ex = [W[c][t] for t in range(T)]
 
-        # Reconstruct exact primal delta_c from active tight constraints at the LP vertex:
-        # Active rows are pre-period bounds |delta_t| == eps or D2 bounds |D2 delta| == M.
-        # Collect candidate active equations sorted by tightness and select T linearly independent rows.
-        cand_rows: list[tuple[float, list[Fraction], Fraction]] = []
+        # Fast basis reconstruction prioritizing complementary-slackness-active rows
+        cand_rows: list[tuple[int, float, list[Fraction], Fraction]] = []
         for t in range(gc):
             for sgn in (1, -1):
                 slack = float(eps) - sgn * dc_f[t]
+                dual_active = 0 if (sgn * uc_f[t] > 1e-11) else 1
                 row = [Fraction(0) for _ in range(T)]
                 row[t] = Fraction(sgn)
-                cand_rows.append((abs(slack), row, eps))
+                cand_rows.append((dual_active, abs(slack), row, eps))
         for k in range(T - 2):
             d2_val = dc_f[k + 2] - 2.0 * dc_f[k + 1] + dc_f[k]
             for sgn in (1, -1):
                 slack = float(M) - sgn * d2_val
+                dual_active = 0 if (sgn * qc_f[k] > 1e-11) else 1
                 row = [Fraction(0) for _ in range(T)]
                 row[k] = Fraction(sgn)
                 row[k + 1] = Fraction(-2 * sgn)
                 row[k + 2] = Fraction(sgn)
-                cand_rows.append((abs(slack), row, M))
+                cand_rows.append((dual_active, abs(slack), row, M))
 
-        cand_rows.sort(key=lambda item: item[0])
+        cand_rows.sort(key=lambda item: (item[0] if item[1] < 1e-7 else 2, item[1]))
         basis_A: list[list[Fraction]] = []
         basis_b: list[Fraction] = []
-
-        # Incremental rank check over Q
         echelon: list[tuple[int, list[Fraction]]] = []
-        for slack, row, rhs in cand_rows:
+        for _, slack, row, rhs in cand_rows:
             r = row[:]
             for piv_col, erow in echelon:
                 if r[piv_col] != 0:
@@ -591,65 +818,74 @@ def exact_rational_bias_certificate(
                 basis_b.append(rhs)
                 if len(basis_A) == T:
                     break
-        if len(basis_A) != T:
-            raise RuntimeError(f"Could not extract full-rank primal vertex basis for cohort {c}")
-        dc_ex = solve_linear_exact(basis_A, basis_b)
+
+        cohort_ok = False
+        dc_ex: list[Fraction] = []
+        uc_ex: list[Fraction] = []
+        qc_ex: list[Fraction] = []
+
+        if len(basis_A) == T:
+            dc_ex = solve_linear_exact(basis_A, basis_b)
+            col_cands: list[tuple[int, float, str, int, list[Fraction]]] = []
+            for t in range(gc):
+                if abs(dc_ex[t]) == eps:
+                    sgn_match = 0 if (dc_ex[t] * uc_f[t] > 0 or eps == 0) else 1
+                    col = [Fraction(0) for _ in range(T)]
+                    col[t] = Fraction(1)
+                    col_cands.append((sgn_match, -abs(uc_f[t]), "u", t, col))
+            for k in range(T - 2):
+                d2_ex = dc_ex[k + 2] - 2 * dc_ex[k + 1] + dc_ex[k]
+                if abs(d2_ex) == M:
+                    sgn_match = 0 if (d2_ex * qc_f[k] > 0 or M == 0) else 1
+                    col = [Fraction(0) for _ in range(T)]
+                    col[k] = Fraction(1)
+                    col[k + 1] = Fraction(-2)
+                    col[k + 2] = Fraction(1)
+                    col_cands.append((sgn_match, -abs(qc_f[k]), "q", k, col))
+
+            col_cands.sort(key=lambda item: (item[0], item[1]))
+            chosen_cols: list[tuple[str, int, list[Fraction]]] = []
+            echelon_d: list[tuple[int, list[Fraction]]] = []
+            for _, _, kind, idx, col in col_cands:
+                r = col[:]
+                for piv_col, erow in echelon_d:
+                    if r[piv_col] != 0:
+                        fac = r[piv_col]
+                        for j in range(piv_col, T):
+                            r[j] -= fac * erow[j]
+                piv = next((j for j in range(T) if r[j] != 0), None)
+                if piv is not None:
+                    inv = Fraction(1) / r[piv]
+                    r = [x * inv for x in r]
+                    echelon_d.append((piv, r))
+                    chosen_cols.append((kind, idx, col))
+                    if len(chosen_cols) == T:
+                        break
+
+            if len(chosen_cols) == T:
+                A_dual = [[chosen_cols[j][2][row_i] for j in range(T)] for row_i in range(T)]
+                sol_dual = solve_linear_exact(A_dual, wc_ex)
+                uc_ex = [Fraction(0) for _ in range(gc)]
+                qc_ex = [Fraction(0) for _ in range(T - 2)]
+                for val, (kind, idx, _) in zip(sol_dual, chosen_cols):
+                    if kind == "u":
+                        uc_ex[idx] = val
+                    else:
+                        qc_ex[idx] = val
+                # Check cohort-level primal feasibility and strong duality
+                p_ok = all(abs(dc_ex[t]) <= eps for t in range(gc)) and all(
+                    abs(dc_ex[k + 2] - 2 * dc_ex[k + 1] + dc_ex[k]) <= M for k in range(T - 2)
+                )
+                p_val = sum(wc_ex[t] * dc_ex[t] for t in range(T))
+                d_val = eps * sum(abs(x) for x in uc_ex) + M * sum(abs(x) for x in qc_ex)
+                if p_ok and p_val == d_val and p_val >= 0:
+                    cohort_ok = True
+
+        if not cohort_ok:
+            # Degenerate-vertex fallback: exact-rational simplex over Q
+            dc_ex, uc_ex, qc_ex = _solve_dual_cohort_simplex_exact(T, gc, wc_ex, eps, M)
+
         delta_ex.append(dc_ex)
-
-        # Reconstruct exact dual (u_c, q_c) by solving P_c^T u + D2^T q = W_c restricted to
-        # the T basis variables that correspond to active tight primal constraints!
-        # Even cleaner: from exact dc_ex, find all tight primal constraints; complementary slackness
-        # says nonzero duals can ONLY live on tight constraints, and signs match active side!
-        # Let's select T linearly independent columns of [P_c^T, D2^T] supported on tight constraints
-        # prioritized by |dual_f| descending.
-        col_cands: list[tuple[float, str, int, list[Fraction]]] = []
-        for t in range(gc):
-            if abs(dc_ex[t]) == eps:
-                col = [Fraction(0) for _ in range(T)]
-                col[t] = Fraction(1)
-                col_cands.append((abs(uc_f[t]), "u", t, col))
-        for k in range(T - 2):
-            d2_ex = dc_ex[k + 2] - 2 * dc_ex[k + 1] + dc_ex[k]
-            if abs(d2_ex) == M:
-                col = [Fraction(0) for _ in range(T)]
-                col[k] = Fraction(1)
-                col[k + 1] = Fraction(-2)
-                col[k + 2] = Fraction(1)
-                col_cands.append((abs(qc_f[k]), "q", k, col))
-
-        # Sort by largest float dual magnitude first so we pick the optimal dual basis
-        col_cands.sort(key=lambda item: -item[0])
-        chosen_cols: list[tuple[str, int, list[Fraction]]] = []
-        echelon_d: list[tuple[int, list[Fraction]]] = []
-        for mag, kind, idx, col in col_cands:
-            r = col[:]
-            for piv_col, erow in echelon_d:
-                if r[piv_col] != 0:
-                    fac = r[piv_col]
-                    for j in range(piv_col, T):
-                        r[j] -= fac * erow[j]
-            piv = next((j for j in range(T) if r[j] != 0), None)
-            if piv is not None:
-                inv = Fraction(1) / r[piv]
-                r = [x * inv for x in r]
-                echelon_d.append((piv, r))
-                chosen_cols.append((kind, idx, col))
-                if len(chosen_cols) == T:
-                    break
-        if len(chosen_cols) != T:
-            raise RuntimeError(f"Could not extract full-rank dual basis for cohort {c}")
-
-        A_dual = [[chosen_cols[j][2][row_i] for j in range(T)] for row_i in range(T)]
-        rhs_dual = [W[c][t] for t in range(T)]
-        sol_dual = solve_linear_exact(A_dual, rhs_dual)
-
-        uc_ex = [Fraction(0) for _ in range(gc)]
-        qc_ex = [Fraction(0) for _ in range(T - 2)]
-        for val, (kind, idx, _) in zip(sol_dual, chosen_cols):
-            if kind == "u":
-                uc_ex[idx] = val
-            else:
-                qc_ex[idx] = val
         dual_u_ex.append(uc_ex)
         dual_q_ex.append(qc_ex)
 
@@ -734,31 +970,135 @@ def hardest_subproblem_mse(
     return mse, W
 
 
+def _solve_simplex_qp_exact(
+    H: np.ndarray, g: np.ndarray, lam0: np.ndarray | None = None, max_iter: int = 120
+) -> np.ndarray:
+    """Exact active-set solver for min_{lam >= 0, sum(lam) = 1} 1/2 lam^T H lam + g^T lam."""
+    k = len(g)
+    H_sym = 0.5 * (H + H.T) + 1e-15 * np.eye(k)
+    if lam0 is None or len(lam0) != k:
+        lam = np.full(k, 1.0 / k, dtype=np.float64)
+    else:
+        lam = np.maximum(lam0.astype(np.float64, copy=True), 0.0)
+        s = float(np.sum(lam))
+        lam = lam / s if s > 0 else np.full(k, 1.0 / k, dtype=np.float64)
+
+    active = {i for i in range(k) if lam[i] <= 1e-14}
+    if len(active) == k:
+        active.remove(int(np.argmin(g)))
+
+    for _ in range(max_iter):
+        free = [i for i in range(k) if i not in active]
+        nf = len(free)
+        Hf = H_sym[np.ix_(free, free)]
+        gf = g[free]
+        KKT = np.zeros((nf + 1, nf + 1), dtype=np.float64)
+        KKT[:nf, :nf] = Hf
+        KKT[:nf, nf] = 1.0
+        KKT[nf, :nf] = 1.0
+        rhs = np.concatenate([-gf, [1.0]])
+        try:
+            sol = np.linalg.solve(KKT, rhs)
+        except np.linalg.LinAlgError:
+            KKT[:nf, :nf] += 1e-12 * np.eye(nf)
+            sol = np.linalg.solve(KKT, rhs)
+        xf = sol[:nf]
+        nu = float(sol[nf])
+        x_full = np.zeros(k, dtype=np.float64)
+        for idx, val in zip(free, xf):
+            x_full[idx] = val
+
+        if np.all(xf >= -1e-14):
+            lam = np.maximum(x_full, 0.0)
+            lam /= float(np.sum(lam))
+            grad = H_sym @ lam + g
+            worst_i = None
+            worst_viol = -1e-14
+            for i in active:
+                if grad[i] + nu < worst_viol:
+                    worst_viol = float(grad[i] + nu)
+                    worst_i = i
+            if worst_i is None:
+                return lam
+            active.remove(worst_i)
+        else:
+            d = x_full - lam
+            alpha = 1.0
+            blocker = None
+            for i in free:
+                if d[i] < -1e-15:
+                    step = -lam[i] / d[i]
+                    if step < alpha:
+                        alpha = float(step)
+                        blocker = i
+            lam = np.maximum(lam + alpha * d, 0.0)
+            lam /= float(np.sum(lam))
+            if blocker is not None:
+                active.add(blocker)
+    return lam
+
+
+def _project_strictly_feasible_delta(
+    panel: PanelSpec, delta: np.ndarray, eps: float, M: float
+) -> np.ndarray:
+    """Enforce strict primal feasibility delta in Delta(eps, M) with zero positive violation."""
+    d = delta.astype(np.float64, copy=True)
+    d[0, :] = 0.0
+    D2 = second_diff_matrix(panel.T)
+    scale = 1.0
+    for c in range(1, panel.C + 1):
+        gc = panel.g[c - 1]
+        if eps > 0.0:
+            max_pre = float(np.max(np.abs(d[c, :gc])))
+            if max_pre > eps:
+                scale = min(scale, eps / max_pre)
+        else:
+            d[c, :gc] = 0.0
+        if M > 0.0:
+            max_d2 = float(np.max(np.abs(D2 @ d[c, :])))
+            if max_d2 > M:
+                scale = min(scale, M / max_d2)
+        else:
+            # Project exactly onto affine line for M = 0 using endpoints (0, gc - 1)
+            t_grid = np.arange(panel.T, dtype=np.float64)
+            slope = (d[c, gc - 1] - d[c, 0]) / float(gc - 1)
+            d[c, :] = d[c, 0] + slope * t_grid
+            if eps > 0.0:
+                max_pre = float(np.max(np.abs(d[c, :gc])))
+                if max_pre > eps:
+                    scale = min(scale, eps / max_pre)
+    if scale < 1.0:
+        d *= scale * (1.0 - 1e-14)
+    return d
+
+
 def solve_minimax_mse(
-    panel: PanelSpec, eps: float, M: float, sigma: float, tol: float = 1e-10
+    panel: PanelSpec, eps: float, M: float, sigma: float, tol: float = 1e-12
 ) -> dict[str, Any]:
     """
     Solve the exact Minimax-MSE problem:
         min_{W in W(P)}  WorstCaseBias(W; eps, M)^2 + sigma^2 * Var(W)
-    using Armstrong-Kolesar / Donoho minimax saddle-point duality:
-        max_{delta in Delta(eps, M)}  min_{W in W(P)} ( <W, delta>^2 + sigma^2 * Var(W) ).
+    using Theorem 3 (Armstrong-Kolesar / Donoho minimax saddle-point duality):
+        max_{delta in Delta(eps, M)}  min_{W in W(P)} ( <W, delta>^2 + sigma^2 * Var(W) )
+      = sigma^2 Var(W_BJS) + max_{delta in Delta(eps, M)} (sigma^2 <W_BJS, delta>^2) / (sigma^2 + delta^T Q delta).
 
-    Solving the outer concave maximization over delta in Delta(eps, M) (which has only
-    C * T variables and simple linear constraints!) yields BOTH the exact least-favorable
-    adversary delta* AND the unique globally optimal weights W*(delta*), together with an
-    exact primal-dual saddle-point optimality gap!
+    Uses exact active-set Simplicial Decomposition (von Hohenbalken / cutting-plane
+    over exact HiGHS vertices of Delta(eps, M)) with Dinkelbach QP master solves,
+    certifying a strict one-sided saddle-point optimality gap:
+        0 <= mse_upper - mse_lower < 1e-8.
     """
     if sigma <= 0:
         W = weights_minimax_bias_float(panel)
         b_res = worst_case_bias_lp(panel, W, eps, M)
+        b_up = b_res["dual_bias_certified"]
         return {
             "W": W,
-            "bias": b_res["bias"],
+            "bias": b_up,
             "var": variance_float(panel, W),
-            "mse": b_res["bias"] ** 2,
-            "rmse": b_res["bias"],
+            "mse": b_up ** 2,
+            "rmse": b_up,
             "mse_lower_bound": b_res["bias"] ** 2,
-            "optimality_gap": 0.0,
+            "optimality_gap": float(b_up ** 2 - b_res["bias"] ** 2),
             "delta_lfa": b_res["delta"],
         }
 
@@ -777,45 +1117,13 @@ def solve_minimax_mse(
             "delta_lfa": np.zeros((panel.C + 1, panel.T), dtype=np.float64),
         }
 
-    # Exact reformulation of the outer dual max_{delta in Delta} h(delta):
-    # Let phi(delta) = min_{W in W(P)} ( <W, delta>^2 + sigma^2 * Var(W) ).
-    # Note: phi(delta) is NOT concave in delta directly, BUT look at:
-    #   sqrt(phi(delta))? Even better:
-    #   min_{W in W(P)} max_{delta in Delta} [ <W, delta>^2 + sigma^2 Var(W) ]
-    # Notice: for fixed W, <W, delta> is linear in delta, and by Donoho (1994),
-    #   psi(delta) = min_{W in W(P)} [ <W, delta> + 1/2 ||W||^2 ... ]!
-    # Specifically, consider the modulus of continuity:
-    #   omega(t) = sup_{delta in Delta, ||delta||_? } ...
-    # Even simpler and 100% convex directly in (W, u+, u-, q+, q-):
-    # We minimize B^2 + sigma^2 Var(W) over linear constraints!
-    # Even BETTER: we can solve the convex QP directly via active-set / SLSQP with
-    # analytic gradient AND then refine/certify via the saddle-point dual!
-    # Wait: let's formulate the exact reduced-dimension convex problem in W_pre and q_pre,
-    # OR use exact convex optimization over the saddle-point!
-    # Let's check: phi(delta) = min_{W in W(P)} (<W, delta>^2 + sigma^2 Var(W)).
-    # By Sherman-Morrison on the BJS projection, let W_bjs = argmin Var(W) and
-    # let S be the Schur complement operator for W in W(P):
-    #   W(delta) = W_bjs - ( <W_bjs, delta> / (sigma^2 + <delta, Q delta>) ) * Q delta
-    # where Q >= 0 is the positive semidefinite covariance-projected subspace operator!
-    # Plugging W(delta) into <W, delta>^2 + sigma^2 Var(W) gives the CLOSED-FORM identity:
-    #   phi(delta) = sigma^2 Var(W_bjs) + (sigma^2 * <W_bjs, delta>^2) / (sigma^2 + <delta, Q delta>) !!
-    # WAIT A SECOND! Look at the fractional function:
-    #   f(delta) = <W_bjs, delta>^2 / (sigma^2 + <delta, Q delta>)
-    # Because Delta is convex and symmetric, maximizing <W_bjs, delta> / sqrt(sigma^2 + <delta, Q delta>)
-    # is QUASICONCAVE (in fact, via Dinkelbach / Charnes-Cooper / minimizing
-    #   (sigma^2 + <delta, Q delta>) - 2 * lam * <W_bjs, delta> over delta in Delta,
-    # EVERY stationary point with <W_bjs, delta> > 0 is a GLOBAL MAXIMUM!!).
-    # Let's verify that via exact Dinkelbach / quadratic fractional maximization!
-
     W_bjs = weights_bjs_float(panel)
-    V = target_weights_float(panel)
     p = panel.p_float
     C, T = panel.C, panel.T
     untreated = panel.untreated_cells()
     m0 = len(untreated)
 
-    # Precompute the nullspace projection Q on untreated cells (with delta_{0,t}=0):
-    # Any admissible W = W_bjs + dW where dW=0 on Omega_1 and A_eq @ dw0 = 0.
+    # Precompute Schur-complement PSD matrix Q on treated cohorts' delta variables x in R^{C*T}
     n_eq = (C + 1) + (T - 1)
     A_eq = np.zeros((n_eq, m0), dtype=np.float64)
     for i, (c, t) in enumerate(untreated):
@@ -823,21 +1131,13 @@ def solve_minimax_mse(
         if t >= 1:
             A_eq[C + t, i] = 1.0
 
-    # P_diag = diag(p_c) on untreated cells; Var(W_bjs + dW) = Var(W_bjs) + dw0^T P_diag^{-1} dw0
-    # (cross term is 0 because W_bjs minimizes Var(W)!)
-    # For any delta, let d_bjs = <W_bjs, delta>, and let d0 be delta restricted to Omega_0.
-    # Minimizing (d_bjs + d0^T dw0)^2 + sigma^2 dw0^T P_diag^{-1} dw0 s.t. A_eq dw0 = 0:
-    # Let q0 = argmin_{A_eq z = 0} (1/2 z^T P_diag^{-1} z - d0^T z), so z_opt = - (d_bjs / (sigma^2 + d0^T q0)) * q0.
-    # Specifically, Q_unt = P_diag - P_diag A_eq^T (A_eq P_diag A_eq^T)^{-1} A_eq P_diag.
     P_vec = np.array([p[c] for c, t in untreated], dtype=np.float64)
     AP = A_eq * P_vec[None, :]
     M_mat = np.einsum("ik,jk->ij", AP, A_eq)
     M_inv_AP = np.linalg.solve(M_mat, AP)
-    # Restrict to treated cohorts' delta variables x in R^{C * T}:
+
     n_x = C * T
-    # Linear map x -> d_bjs = c_bjs^T x
     c_bjs = W_bjs[1:, :].reshape(-1)
-    # Linear map x -> d0 = E0 @ x (shape m0 x n_x)
     E0 = np.zeros((m0, n_x), dtype=np.float64)
     for i, (c, t) in enumerate(untreated):
         if c >= 1:
@@ -845,189 +1145,93 @@ def solve_minimax_mse(
 
     Q_unt = np.diag(P_vec) - np.einsum("ki,kj->ij", AP, M_inv_AP)
     Q_x = np.einsum("ki,kl,lj->ij", E0, Q_unt, E0)
-    Q_x = 0.5 * (Q_x + Q_x.T)  # enforce exact symmetry (PSD matrix)
+    Q_x = 0.5 * (Q_x + Q_x.T)
 
-    # Constraints on x in Delta(eps, M):
-    #   -eps <= x_{c,t} <= eps for t < g_c
-    #   -M <= (D2 x_c)_k <= M for k = 0..T-3
-    D2 = second_diff_matrix(T)
-    bounds = []
-    ineq_rows = []
-    for c in range(1, C + 1):
-        gc = panel.g[c - 1]
-        for t in range(T):
-            bounds.append((-eps, eps) if t < gc else (None, None))
-        for k in range(T - 2):
-            row = np.zeros(n_x, dtype=np.float64)
-            row[(c - 1) * T + k] = 1.0
-            row[(c - 1) * T + k + 1] = -2.0
-            row[(c - 1) * T + k + 2] = 1.0
-            ineq_rows.append(row)
-    A_d2 = np.array(ineq_rows, dtype=np.float64)  # shape (C*(T-2), n_x)
+    # Seed vertex pool with worst-case deltas of BJS, CS-NT, and Minimax-Bias
+    verts: list[np.ndarray] = []
+    for W0 in (W_bjs, weights_cs_nt_float(panel), weights_minimax_bias_float(panel)):
+        lp0 = worst_case_bias_lp(panel, W0, eps, M)
+        d0 = _project_strictly_feasible_delta(panel, lp0["delta"], eps, M)
+        x0 = d0[1:, :].reshape(-1)
+        if float(np.dot(c_bjs, x0)) < 0.0:
+            x0 = -x0
+        verts.append(x0)
 
-    # Maximize r(x) = (c_bjs^T x)^2 / (sigma^2 + x^T Q_x x) over x in Delta.
-    # Equivalent to maximizing g(x) = (c_bjs^T x) / sqrt(sigma^2 + x^T Q_x x) over x in Delta!
-    # (Since Delta is symmetric, we can restrict to c_bjs^T x >= 0.)
-    # Notice: let z = (c_bjs^T x) / (sigma^2 + x^T Q_x x) > 0, and use Dinkelbach iteration!
-    # At each Dinkelbach step k with scalar eta_k = r(x_k) >= 0, we maximize the CONCAVE quadratic:
-    #   max_{x in Delta} [ 2 * c_bjs^T x - (1 / lam_k) * (sigma^2 + x^T Q_x x) ]
-    # WAIT: check that! Maximize f(x) = (c_bjs^T x)^2 / (sigma^2 + x^T Q_x x) =
-    #   max_{alpha >= 0} max_{x in Delta} [ 2 * alpha * (c_bjs^T x) - alpha^2 * (sigma^2 + x^T Q_x x) ]!!
-    # HOLD ON! CHECK THAT IDENTITY!!
-    # For any fixed x, maximizing 2*alpha*a - alpha^2*b over alpha >= 0 gives alpha* = a / b,
-    # and the maximum value is 2*(a/b)*a - (a/b)^2 * b = a^2 / b !!
-    # AND for any fixed alpha > 0, maximizing 2*alpha*(c_bjs^T x) - alpha^2*(sigma^2 + x^T Q_x x)
-    # is a STRICTLY CONCAVE (up to nullspace of Q_x) QUADRATIC PROGRAM over x in Delta(eps, M),
-    # and alternating maximization (exact coordinate ascent on (x, alpha)) is GUARANTEED
-    # monotonically increasing and globally convergent to the exact saddle point!!
-    # Let's initialize x from BJS's worst-case delta!
-    bjs_lp = worst_case_bias_lp(panel, W_bjs, eps, M)
-    x = bjs_lp["delta"][1:, :].reshape(-1).copy()
+    lam = np.zeros(len(verts), dtype=np.float64)
+    lam[0] = 1.0
 
-    def eval_r(xv: np.ndarray) -> float:
-        num = float(np.dot(c_bjs, xv))
-        den = sigma * sigma + float(xv @ Q_x @ xv)
-        return (num * num) / den
+    best_out: dict[str, Any] | None = None
+    for _ in range(80):
+        V = np.column_stack(verts)
+        k = V.shape[1]
+        c_v = V.T @ c_bjs
+        Q_v = V.T @ Q_x @ V
+        Q_v = 0.5 * (Q_v + Q_v.T)
 
-    def neg_g_and_grad(xv: np.ndarray) -> tuple[float, np.ndarray]:
-        num = float(np.dot(c_bjs, xv))
-        Qx = Q_x @ xv
-        den = sigma * sigma + float(np.dot(xv, Qx))
-        sden = np.sqrt(den)
-        val = -num / sden
-        grad = -(c_bjs * den - num * Qx) / (den * sden)
-        return val, grad
-
-    constraints = [
-        {"type": "ineq", "fun": lambda xv: M - A_d2 @ xv, "jac": lambda xv: -A_d2},
-        {"type": "ineq", "fun": lambda xv: M + A_d2 @ xv, "jac": lambda xv: A_d2},
-    ]
-
-    # Run SLSQP directly on the smooth quasiconcave objective -g(x) from multiple starts
-    # (BJS worst-case delta, CS-NT worst-case delta, Minimax-Bias worst-case delta)
-    starts = [x]
-    for W_init in (weights_cs_nt_float(panel), weights_minimax_bias_float(panel)):
-        lp_i = worst_case_bias_lp(panel, W_init, eps, M)
-        xi = lp_i["delta"][1:, :].reshape(-1)
-        if np.dot(c_bjs, xi) < 0:
-            xi = -xi
-        starts.append(xi)
-
-    best_x = x
-    best_r = eval_r(x)
-    for x0 in starts:
-        res = minimize(
-            neg_g_and_grad,
-            x0,
-            jac=True,
-            method="SLSQP",
-            bounds=bounds,
-            constraints=constraints,
-            options={"ftol": 1e-14, "maxiter": 1000},
-        )
-        # Project slightly if needed and check feasibility
-        xc = res.x
-        rc = eval_r(xc)
-        if rc > best_r:
-            best_r = rc
-            best_x = xc
-
-    # Polish via 5 rounds of exact convex QP alternating ascent if needed
-    for _ in range(5):
-        num = float(np.dot(c_bjs, best_x))
-        den = sigma * sigma + float(best_x @ Q_x @ best_x)
-        if num <= 1e-15:
-            break
-        alpha = num / den
-        # Minimize 1/2 alpha^2 x^T Q_x x - alpha c_bjs^T x (actually alpha^2 x^T Q_x x - 2 alpha c_bjs^T x)
-        def qp_obj(xv: np.ndarray) -> tuple[float, np.ndarray]:
-            Qx = Q_x @ xv
-            val = (alpha * alpha) * float(np.dot(xv, Qx)) - 2.0 * alpha * float(np.dot(c_bjs, xv))
-            grad = 2.0 * (alpha * alpha) * Qx - 2.0 * alpha * c_bjs
-            return val, grad
-
-        res_p = minimize(
-            qp_obj,
-            best_x,
-            jac=True,
-            method="SLSQP",
-            bounds=bounds,
-            constraints=constraints,
-            options={"ftol": 1e-15, "maxiter": 1000},
-        )
-        if eval_r(res_p.x) > best_r + 1e-15:
-            best_x = res_p.x
-            best_r = eval_r(best_x)
-        else:
-            break
-
-    # Enforce strict primal feasibility of delta_lfa via tiny radial shrink if numerical violation > 0
-    delta_lfa = np.zeros((C + 1, T), dtype=np.float64)
-    delta_lfa[1:, :] = best_x.reshape(C, T)
-    scale = 1.0
-    for c in range(1, C + 1):
-        gc = panel.g[c - 1]
-        if eps > 0:
-            max_pre = float(np.max(np.abs(delta_lfa[c, :gc])))
-            if max_pre > eps:
-                scale = min(scale, eps / max_pre)
-        else:
-            delta_lfa[c, :gc] = 0.0
-        if M > 0:
-            max_d2 = float(np.max(np.abs(D2 @ delta_lfa[c, :])))
-            if max_d2 > M:
-                scale = min(scale, M / max_d2)
-    if scale < 1.0:
-        delta_lfa *= scale
-
-    # Exact closed-form optimal W*(delta_lfa) and saddle-point lower bound
-    mse_lower, W_opt = hardest_subproblem_mse(panel, delta_lfa, sigma)
-    # Exact independent LP evaluation of WorstCaseBias(W_opt) -> rigorous upper bound
-    lp_opt = worst_case_bias_lp(panel, W_opt, eps, M)
-    bias_opt = lp_opt["bias"]
-    var_opt = variance_float(panel, W_opt)
-    mse_upper = bias_opt * bias_opt + sigma * sigma * var_opt
-    gap = mse_upper - mse_lower
-
-    # If gap > tol, run Frank-Wolfe / cutting-plane polish on delta_lfa using lp_opt["delta"]!
-    if gap > tol * max(1.0, mse_upper):
-        for _ in range(200):
-            d_new = lp_opt["delta"]
-            if np.dot(W_opt.reshape(-1), d_new.reshape(-1)) < 0:
-                d_new = -d_new
-            # Line search on (1 - eta) * delta_lfa + eta * d_new maximizing phi(delta)
-            x_cur = delta_lfa[1:, :].reshape(-1)
-            x_new = d_new[1:, :].reshape(-1)
-            dx = x_new - x_cur
-            best_eta = 0.0
-            best_val = eval_r(x_cur)
-            for eta in np.geomspace(1e-6, 1.0, 60):
-                val = eval_r(x_cur + eta * dx)
-                if val > best_val:
-                    best_val = val
-                    best_eta = float(eta)
-            if best_eta == 0.0:
+        # Dinkelbach fractional maximization over the k-simplex via exact active-set QP
+        for _ in range(30):
+            num = float(np.dot(c_v, lam))
+            den = sigma * sigma + float(lam @ Q_v @ lam)
+            if num <= 1e-15:
+                lam = np.zeros(k, dtype=np.float64)
+                lam[int(np.argmax(c_v))] = 1.0
+                num = float(np.dot(c_v, lam))
+                den = sigma * sigma + float(lam @ Q_v @ lam)
+            alpha = num / den
+            lnew = _solve_simplex_qp_exact(2.0 * (alpha * alpha) * Q_v, -2.0 * alpha * c_v, lam)
+            if float(np.max(np.abs(lnew - lam))) < 1e-14:
+                lam = lnew
                 break
-            delta_lfa = (1.0 - best_eta) * delta_lfa + best_eta * d_new
-            mse_lower, W_opt = hardest_subproblem_mse(panel, delta_lfa, sigma)
-            lp_opt = worst_case_bias_lp(panel, W_opt, eps, M)
-            bias_opt = lp_opt["bias"]
-            var_opt = variance_float(panel, W_opt)
-            mse_upper = bias_opt * bias_opt + sigma * sigma * var_opt
-            gap = mse_upper - mse_lower
-            if gap <= tol * max(1.0, mse_upper):
-                break
+            lam = lnew
 
-    return {
-        "W": W_opt,
-        "bias": bias_opt,
-        "var": var_opt,
-        "mse": mse_upper,
-        "rmse": float(np.sqrt(mse_upper)),
-        "mse_lower_bound": mse_lower,
-        "optimality_gap": float(gap),
-        "delta_lfa": delta_lfa,
-    }
+        x_cur = V @ lam
+        delta_lfa = np.zeros((C + 1, T), dtype=np.float64)
+        delta_lfa[1:, :] = x_cur.reshape(C, T)
+        delta_lfa = _project_strictly_feasible_delta(panel, delta_lfa, eps, M)
+
+        # Rigorous saddle-point lower bound from strictly feasible delta_lfa
+        mse_lower, W_opt = hardest_subproblem_mse(panel, delta_lfa, sigma)
+        # Rigorous certified upper bound from dual LP (with residual bound)
+        lp_opt = worst_case_bias_lp(panel, W_opt, eps, M)
+        bias_upper = lp_opt["dual_bias_certified"]
+        var_opt = variance_float(panel, W_opt)
+        mse_upper = bias_upper * bias_upper + sigma * sigma * var_opt
+        gap = float(mse_upper - mse_lower)
+
+        cur_out = {
+            "W": W_opt,
+            "bias": bias_upper,
+            "bias_primal": lp_opt["bias"],
+            "var": var_opt,
+            "mse": mse_upper,
+            "rmse": float(np.sqrt(mse_upper)),
+            "mse_lower_bound": mse_lower,
+            "optimality_gap": gap,
+            "delta_lfa": delta_lfa,
+        }
+        if best_out is None or (gap >= 0.0 and (best_out["optimality_gap"] < 0.0 or gap < best_out["optimality_gap"])):
+            best_out = cur_out
+
+        if 0.0 <= gap <= tol * max(1.0, mse_upper):
+            return cur_out
+
+        # Price new vertex from W_opt's exact worst-case delta
+        d_new = _project_strictly_feasible_delta(panel, lp_opt["delta"], eps, M)
+        x_new = d_new[1:, :].reshape(-1)
+        if float(np.dot(W_opt[1:, :].reshape(-1), x_new)) < 0.0:
+            x_new = -x_new
+
+        if k > 25:
+            keep = [i for i in range(k) if lam[i] > 1e-13]
+            verts = [verts[i] for i in keep]
+            lam = lam[keep]
+            lam /= float(np.sum(lam))
+        verts.append(x_new)
+        lam = np.append(lam, 0.0)
+
+    if best_out is None:
+        raise RuntimeError("Minimax-MSE simplicial decomposition produced no iterate")
+    return best_out
 
 
 def evaluate_all_estimators(

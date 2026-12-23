@@ -33,9 +33,13 @@ def analyze_showcase(
     sigma: float,
 ) -> dict:
     panel = o.PanelSpec(T=T, g=g, p=p_frac)
-    assert min(float(x) for x in p_frac) >= 0.05 - 1e-12, "Violates min cohort share >= 0.05"
+    if min(float(x) for x in p_frac) < 0.05 - 1e-12:
+        raise RuntimeError("Violates min cohort share >= 0.05")
 
     res = o.evaluate_all_estimators(panel, float(eps_frac), float(M_frac), sigma)
+    gap = float(res["Minimax-MSE"]["optimality_gap"])
+    if not (0.0 <= gap < 1e-8):
+        raise RuntimeError(f"{name}: Minimax-MSE one-sided gap failed: {gap:.3e}")
 
     # Exact-rational certificates for CS-NT, CS-NYT, BJS, Minimax-Bias
     exact_weights = {
@@ -47,9 +51,11 @@ def analyze_showcase(
     exact_certs = {}
     for est_name, W_ex in exact_weights.items():
         adm_ex = o.check_admissibility_exact(panel, W_ex)
-        assert adm_ex["passed"], f"{name}/{est_name} failed exact admissibility"
+        if not adm_ex["passed"]:
+            raise RuntimeError(f"{name}/{est_name} failed exact admissibility")
         cert = o.exact_rational_bias_certificate(panel, W_ex, eps_frac, M_frac)
-        assert cert["passed"], f"{name}/{est_name} failed exact bias cert"
+        if not cert["passed"]:
+            raise RuntimeError(f"{name}/{est_name} failed exact bias cert")
         var_ex = o.variance_exact(panel, W_ex)
         exact_certs[est_name] = {
             "exact_bias_str": str(cert["primal_obj"]),
@@ -130,6 +136,9 @@ def map_rmse_frontier() -> list[dict]:
     rows = []
     for sigma in [0.01, 0.02, 0.05, 0.08, 0.12, 0.18, 0.25, 0.35, 0.50]:
         res = o.evaluate_all_estimators(panel, eps, M, sigma)
+        gap = float(res["Minimax-MSE"]["optimality_gap"])
+        if not (0.0 <= gap < 1e-8):
+            raise RuntimeError(f"Frontier sigma={sigma}: one-sided gap failed: {gap:.3e}")
         winner_std = min(("CS-NT", "CS-NYT", "BJS"), key=lambda k: res[k]["rmse"])
         rows.append({
             "sigma": sigma,
@@ -165,8 +174,8 @@ def main() -> None:
             M_frac=Fraction(1, 50),
             sigma=0.04,
         ),
-        "panel_c_flat_pretrend_sign_flip": analyze_showcase(
-            "Panel (c): Visually flat pre-trend (|delta|<=0.05) flips sign of BJS/CS-NT/CS-NYT when true ATT=+1",
+        "panel_c_bounded_pretrend_sign_flip": analyze_showcase(
+            "Panel (c): Bounded pre-trend (|delta_pre|<=0.05) with compounding post-drift (max |delta|=3.59) flips sign of BJS/CS-NT/CS-NYT when true ATT=+1",
             T=14,
             g=(2, 5, 8),
             p_frac=(Fraction(1, 5), Fraction(2, 5), Fraction(1, 5), Fraction(1, 5)),

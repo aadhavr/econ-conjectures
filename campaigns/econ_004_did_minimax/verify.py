@@ -2,13 +2,21 @@
 """
 Self-Contained Exact-Rational & Numerical Verification Runner for Campaign ECON-004.
 
+Safe under `python -O` (uses explicit RuntimeError checks instead of `assert`),
+and computes `exact_rational_verified` and `overall_status` dynamically from
+actual check outcomes.
+
 Produces campaigns/econ_004_did_minimax/verification.json with:
-- SHA-256 hashes of immutable SPEC.md and oracle.py
+- SHA-256 hashes of SPEC.md and oracle.py (amendments logged in DEVIATIONS.md)
 - Admissibility & BLUE/Minimax-Bias checks (<1e-11 float + exact 0 in Fraction)
-- Exact-rational primal & dual certificates for Theorem 1 (C=1 dominance) and
-  Theorem 2 (disproof of WorstCaseBias(CS-NT) <= WorstCaseBias(BJS) for C >= 3)
-- Exact-rational & saddle-point (<1e-8) verification of Showcase Panels (a), (b), (c)
-- Existence check of fig_econ_004_showdown.png
+- Exact-rational primal & dual certificates for Theorem 1 (non-positive pre-weight
+  dominance & C=1 dominance of CS-NT over BJS, plus Minimax-Bias < CS-NT at C=1)
+- Exact-rational primal & dual certificates for Theorem 2 (C=3 disproof witnesses
+  with explicit disclosure of small relative margins, shares, T, and M/eps)
+- Strict one-sided saddle-point verification (0 <= mse_upper - mse_lower < 1e-8)
+  on Showcase Panels (a), (b), (c) AND every point of the 3-regime RMSE frontier
+- Pinned delta_{c, g_c - 1} = 0 vs. symmetric |delta_pre| <= eps sensitivity checks
+- Existence and SHA-256 check of fig_econ_004_showdown.png
 """
 
 from __future__ import annotations
@@ -30,6 +38,12 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import oracle as o  # noqa: E402
+
+
+def require(condition: bool, message: str) -> None:
+    """Assertion replacement that cannot be stripped by `python -O`."""
+    if not condition:
+        raise RuntimeError(f"Verification failure: {message}")
 
 
 def sha256_file(path: Path) -> str:
@@ -61,41 +75,62 @@ def verify_counterexample_exact(
 
     adm_nt = o.check_admissibility_exact(panel, W_nt)
     adm_cmp = o.check_admissibility_exact(panel, W_cmp)
-    assert adm_nt["passed"] and adm_cmp["passed"], f"{label}: exact admissibility failed"
+    require(adm_nt["passed"] and adm_cmp["passed"], f"{label}: exact admissibility failed")
 
     W_nt_f = np.array([[float(x) for x in row] for row in W_nt], dtype=np.float64)
     W_cmp_f = np.array([[float(x) for x in row] for row in W_cmp], dtype=np.float64)
     adm_nt_f = o.check_admissibility_float(panel, W_nt_f)
     adm_cmp_f = o.check_admissibility_float(panel, W_cmp_f)
-    assert adm_nt_f["passed"] and adm_cmp_f["passed"], f"{label}: float admissibility failed"
+    require(adm_nt_f["passed"] and adm_cmp_f["passed"], f"{label}: float admissibility failed")
 
     cert_nt = o.exact_rational_bias_certificate(panel, W_nt, eps_frac, M_frac)
     cert_cmp = o.exact_rational_bias_certificate(panel, W_cmp, eps_frac, M_frac)
-    assert cert_nt["passed"] and cert_cmp["passed"], f"{label}: exact bias cert failed"
+    require(cert_nt["passed"] and cert_cmp["passed"], f"{label}: exact bias cert failed")
 
     b_nt = cert_nt["primal_obj"]
     b_cmp = cert_cmp["primal_obj"]
     diff = b_cmp - b_nt
-    strict_less = b_cmp < b_nt
-    assert strict_less, f"{label}: expected {compare_est} < CS-NT, got {float(b_cmp)} vs {float(b_nt)}"
+    rel_diff_pct = float(diff / b_nt) * 100.0
+    strict_less = bool(b_cmp < b_nt)
+    require(
+        strict_less,
+        f"{label}: expected {compare_est} < CS-NT, got {float(b_cmp)} vs {float(b_nt)}",
+    )
+
+    exact_ok = bool(
+        adm_nt["passed"]
+        and adm_cmp["passed"]
+        and cert_nt["passed"]
+        and cert_cmp["passed"]
+        and cert_nt["strong_duality_ok"]
+        and cert_cmp["strong_duality_ok"]
+        and strict_less
+    )
+    all_ok = bool(exact_ok and adm_nt_f["passed"] and adm_cmp_f["passed"])
 
     return {
         "label": label,
+        "C": panel.C,
         "T": T,
         "g": list(g),
         "p_exact": [str(x) for x in p_frac],
+        "p0_float": float(p_frac[0]),
+        "max_share_float": max(float(x) for x in p_frac),
         "eps_exact": str(eps_frac),
         "M_exact": str(M_frac),
+        "M_over_eps_float": float(M_frac / eps_frac) if eps_frac > 0 else None,
         "compare_estimator": compare_est,
         "cs_nt_bias_exact": str(b_nt),
         "cs_nt_bias_float": float(b_nt),
         "cmp_bias_exact": str(b_cmp),
         "cmp_bias_float": float(b_cmp),
         "diff_exact_float": float(diff),
+        "rel_diff_pct": rel_diff_pct,
         "exact_strict_inequality_holds": strict_less,
-        "cs_nt_strong_duality_exact": cert_nt["strong_duality_ok"],
-        "cmp_strong_duality_exact": cert_cmp["strong_duality_ok"],
-        "passed": True,
+        "cs_nt_strong_duality_exact": bool(cert_nt["strong_duality_ok"]),
+        "cmp_strong_duality_exact": bool(cert_cmp["strong_duality_ok"]),
+        "exact_rational_ok": exact_ok,
+        "passed": all_ok,
     }
 
 
@@ -110,11 +145,15 @@ def verify_showcase_panel(
     expect_sign_flip: bool = False,
 ) -> dict[str, Any]:
     panel = o.PanelSpec(T=T, g=g, p=p_frac)
-    assert min(float(x) for x in p_frac) >= 0.05 - 1e-12, f"{label}: min share < 0.05"
+    require(min(float(x) for x in p_frac) >= 0.05 - 1e-12, f"{label}: min share < 0.05")
 
     res = o.evaluate_all_estimators(panel, float(eps_frac), float(M_frac), sigma)
-    opt_gap = abs(res["Minimax-MSE"]["optimality_gap"])
-    assert opt_gap < 1e-8, f"{label}: Minimax-MSE optimality gap {opt_gap} >= 1e-8"
+    opt_gap = float(res["Minimax-MSE"]["optimality_gap"])
+    one_sided_ok = bool(0.0 <= opt_gap < 1e-8)
+    require(
+        one_sided_ok,
+        f"{label}: Minimax-MSE one-sided gap failed (expected 0 <= gap < 1e-8, got {opt_gap:.3e})",
+    )
 
     est_exact_fns = {
         "CS-NT": o.weights_cs_nt_exact,
@@ -125,54 +164,74 @@ def verify_showcase_panel(
     exact_info: dict[str, Any] = {}
     exact_W: dict[str, list[list[Fraction]]] = {}
     bjs_delta_ex: list[list[Fraction]] = []
+    exact_checks_ok = True
 
     for name, fn in est_exact_fns.items():
         Wx = fn(panel)
         exact_W[name] = Wx
         adm_ex = o.check_admissibility_exact(panel, Wx)
-        assert adm_ex["passed"], f"{label}/{name}: exact admissibility failed"
+        require(adm_ex["passed"], f"{label}/{name}: exact admissibility failed")
         cert = o.exact_rational_bias_certificate(panel, Wx, eps_frac, M_frac)
-        assert cert["passed"], f"{label}/{name}: exact bias cert failed"
+        require(cert["passed"], f"{label}/{name}: exact bias cert failed")
         var_ex = o.variance_exact(panel, Wx)
-        # Cross-check float LP bias against exact rational bias
-        assert abs(res[name]["bias"] - float(cert["primal_obj"])) < 1e-9
+        lp_err = abs(res[name]["bias"] - float(cert["primal_obj"]))
+        require(lp_err < 1e-9, f"{label}/{name}: float LP bias mismatch ({lp_err:.3e})")
         if name == "BJS":
             bjs_delta_ex = cert["delta"]
+        exact_checks_ok = bool(exact_checks_ok and adm_ex["passed"] and cert["passed"])
         exact_info[name] = {
+            "certification_mode": "exact_rational_fraction",
             "exact_bias": str(cert["primal_obj"]),
             "bias_float": float(cert["primal_obj"]),
             "exact_var": str(var_ex),
             "var_float": float(var_ex),
-            "rmse_float": res[name]["rmse"],
-            "strong_duality_exact": cert["strong_duality_ok"],
+            "sd_float": sigma * float(np.sqrt(float(var_ex))),
+            "rmse_float": float(res[name]["rmse"]),
+            "strong_duality_exact": bool(cert["strong_duality_ok"]),
         }
 
-    # Check exact adversary sign-flip (true ATT = +1 under -delta*_BJS)
+    # Check exact adversary evaluation (true ATT = +1 under -delta*_BJS)
     d_adv_ex = [[-x for x in row] for row in bjs_delta_ex]
     d_adv_f = np.array([[float(x) for x in row] for row in d_adv_ex], dtype=np.float64)
-    # Independently verify -delta*_BJS lies in Delta(eps, M) in exact Fraction
     for t in range(T):
-        assert d_adv_ex[0][t] == Fraction(0)
+        require(d_adv_ex[0][t] == Fraction(0), f"{label}: non-zero never-treated adversary")
     for c in range(1, panel.C + 1):
         for t in range(panel.g[c - 1]):
-            assert abs(d_adv_ex[c][t]) <= eps_frac
+            require(abs(d_adv_ex[c][t]) <= eps_frac, f"{label}: adversary violates pre-bound")
         for t in range(1, T - 1):
-            assert abs(d_adv_ex[c][t + 1] - 2 * d_adv_ex[c][t] + d_adv_ex[c][t - 1]) <= M_frac
+            require(
+                abs(d_adv_ex[c][t + 1] - 2 * d_adv_ex[c][t] + d_adv_ex[c][t - 1]) <= M_frac,
+                f"{label}: adversary violates smoothness bound",
+            )
 
-    adv_ests: dict[str, Any] = {}
+    adv_ests_exact: dict[str, Any] = {}
     for name in ("CS-NT", "CS-NYT", "BJS", "Minimax-Bias"):
         Wx = exact_W[name]
         b_ex = sum(Wx[c][t] * d_adv_ex[c][t] for c in range(panel.C + 1) for t in range(T))
         est_ex = Fraction(1) + b_ex
-        adv_ests[name] = {"exact": str(est_ex), "float": float(est_ex)}
+        adv_ests_exact[name] = {
+            "certification_mode": "exact_rational_fraction",
+            "exact": str(est_ex),
+            "float": float(est_ex),
+        }
     est_mm = 1.0 + float(np.sum(res["Minimax-MSE"]["W"] * d_adv_f))
-    adv_ests["Minimax-MSE"] = {"float": est_mm}
+    sd_mm = sigma * float(np.sqrt(res["Minimax-MSE"]["var"]))
+    adv_ests_float = {
+        "Minimax-MSE": {
+            "certification_mode": "float64_saddle_point",
+            "expected_estimate_float": est_mm,
+            "sampling_sd_float": sd_mm,
+        }
+    }
 
     if expect_sign_flip:
-        assert Fraction(adv_ests["BJS"]["exact"]) < 0
-        assert Fraction(adv_ests["CS-NT"]["exact"]) < 0
-        assert Fraction(adv_ests["CS-NYT"]["exact"]) < 0
-        assert est_mm > 0.0
+        require(Fraction(adv_ests_exact["BJS"]["exact"]) < 0, f"{label}: expected BJS < 0")
+        require(Fraction(adv_ests_exact["CS-NT"]["exact"]) < 0, f"{label}: expected CS-NT < 0")
+        require(Fraction(adv_ests_exact["CS-NYT"]["exact"]) < 0, f"{label}: expected CS-NYT < 0")
+        require(est_mm > 0.0, f"{label}: expected Minimax-MSE expected estimate > 0")
+
+    mm_adm_ok = bool(res["Minimax-MSE"]["admissibility"]["passed"])
+    require(mm_adm_ok, f"{label}: Minimax-MSE admissibility failed")
 
     return {
         "label": label,
@@ -185,21 +244,141 @@ def verify_showcase_panel(
         "sigma": sigma,
         "estimators_exact": exact_info,
         "minimax_mse": {
-            "bias_float": res["Minimax-MSE"]["bias"],
-            "var_float": res["Minimax-MSE"]["var"],
-            "rmse_float": res["Minimax-MSE"]["rmse"],
-            "mse_lower_bound": res["Minimax-MSE"]["mse_lower_bound"],
-            "optimality_gap": res["Minimax-MSE"]["optimality_gap"],
-            "admissibility_passed": res["Minimax-MSE"]["admissibility"]["passed"],
+            "certification_mode": "float64_saddle_point",
+            "bias_float": float(res["Minimax-MSE"]["bias"]),
+            "var_float": float(res["Minimax-MSE"]["var"]),
+            "sd_float": sd_mm,
+            "rmse_float": float(res["Minimax-MSE"]["rmse"]),
+            "mse_lower_bound": float(res["Minimax-MSE"]["mse_lower_bound"]),
+            "optimality_gap": opt_gap,
+            "one_sided_gap_lt_1e8": one_sided_ok,
+            "admissibility_passed": mm_adm_ok,
         },
         "ratios": {
-            "csnt_over_bjs_rmse": res["CS-NT"]["rmse"] / res["BJS"]["rmse"],
-            "bjs_over_csnt_rmse": res["BJS"]["rmse"] / res["CS-NT"]["rmse"],
-            "bjs_over_mm_mse_rmse": res["BJS"]["rmse"] / res["Minimax-MSE"]["rmse"],
+            "csnt_over_bjs_rmse": float(res["CS-NT"]["rmse"] / res["BJS"]["rmse"]),
+            "bjs_over_csnt_rmse": float(res["BJS"]["rmse"] / res["CS-NT"]["rmse"]),
+            "bjs_over_mm_mse_rmse": float(res["BJS"]["rmse"] / res["Minimax-MSE"]["rmse"]),
         },
-        "true_att_plus1_under_neg_bjs_adversary": adv_ests,
-        "passed": True,
+        "max_abs_post_adversary_drift": float(np.max(np.abs(d_adv_f))),
+        "true_att_plus1_under_neg_bjs_adversary_exact": adv_ests_exact,
+        "true_att_plus1_under_neg_bjs_adversary_float": adv_ests_float,
+        "exact_rational_ok": exact_checks_ok,
+        "passed": bool(exact_checks_ok and one_sided_ok and mm_adm_ok),
     }
+
+
+def verify_rmse_frontier() -> dict[str, Any]:
+    """Certify EVERY point of the 3-regime RMSE frontier with 0 <= gap < 1e-8."""
+    panel = o.PanelSpec(
+        T=12,
+        g=(4, 7, 10),
+        p=(Fraction(3, 20), Fraction(7, 20), Fraction(5, 20), Fraction(5, 20)),
+    )
+    eps_f, M_f = Fraction(1, 20), Fraction(1, 50)
+    eps, M = float(eps_f), float(M_f)
+    sigmas = [0.01, 0.02, 0.05, 0.08, 0.12, 0.18, 0.25, 0.35, 0.50]
+
+    # Exact-rational baseline biases & variances for fixed estimators on the frontier panel
+    fixed_exact: dict[str, Any] = {}
+    exact_ok = True
+    for name, fn in (
+        ("CS-NT", o.weights_cs_nt_exact),
+        ("CS-NYT", o.weights_cs_nyt_exact),
+        ("BJS", o.weights_bjs_exact),
+        ("Minimax-Bias", o.weights_minimax_bias_exact),
+    ):
+        Wx = fn(panel)
+        adm = o.check_admissibility_exact(panel, Wx)
+        cert = o.exact_rational_bias_certificate(panel, Wx, eps_f, M_f)
+        var_ex = o.variance_exact(panel, Wx)
+        require(adm["passed"] and cert["passed"], f"Frontier/{name}: exact check failed")
+        exact_ok = bool(exact_ok and adm["passed"] and cert["passed"])
+        fixed_exact[name] = {
+            "exact_bias": str(cert["primal_obj"]),
+            "bias_float": float(cert["primal_obj"]),
+            "exact_var": str(var_ex),
+            "var_float": float(var_ex),
+        }
+
+    points: list[dict[str, Any]] = []
+    all_gaps_ok = True
+    max_gap = 0.0
+    min_gap = float("inf")
+    for sigma in sigmas:
+        res = o.evaluate_all_estimators(panel, eps, M, sigma)
+        gap = float(res["Minimax-MSE"]["optimality_gap"])
+        gap_ok = bool(0.0 <= gap < 1e-8)
+        require(
+            gap_ok,
+            f"Frontier sigma={sigma}: one-sided gap failed (expected 0 <= gap < 1e-8, got {gap:.3e})",
+        )
+        all_gaps_ok = bool(all_gaps_ok and gap_ok and res["Minimax-MSE"]["admissibility"]["passed"])
+        max_gap = max(max_gap, gap)
+        min_gap = min(min_gap, gap)
+        best_std = min(("CS-NT", "CS-NYT", "BJS"), key=lambda k: res[k]["rmse"])
+        savings_pct = 100.0 * (1.0 - res["Minimax-MSE"]["rmse"] / res[best_std]["rmse"])
+        points.append({
+            "sigma": sigma,
+            "rmse_csnt": float(res["CS-NT"]["rmse"]),
+            "rmse_csnyt": float(res["CS-NYT"]["rmse"]),
+            "rmse_bjs": float(res["BJS"]["rmse"]),
+            "rmse_mm_bias": float(res["Minimax-Bias"]["rmse"]),
+            "rmse_mm_mse": float(res["Minimax-MSE"]["rmse"]),
+            "mse_lower_bound": float(res["Minimax-MSE"]["mse_lower_bound"]),
+            "optimality_gap": gap,
+            "one_sided_gap_lt_1e8": gap_ok,
+            "best_standard": best_std,
+            "mm_savings_vs_best_std_pct": float(savings_pct),
+        })
+
+    return {
+        "panel": {"T": 12, "g": [4, 7, 10], "p_exact": ["3/20", "7/20", "1/4", "1/4"], "eps_exact": "1/20", "M_exact": "1/50"},
+        "fixed_estimators_exact": fixed_exact,
+        "points": points,
+        "min_optimality_gap": min_gap,
+        "max_optimality_gap": max_gap,
+        "exact_rational_ok": exact_ok,
+        "all_one_sided_gaps_lt_1e8": all_gaps_ok,
+        "passed": bool(exact_ok and all_gaps_ok),
+    }
+
+
+def verify_pinned_vs_symmetric_sensitivity() -> dict[str, Any]:
+    """Compare symmetric Delta(eps, M) vs reference-pinned Delta_pin(eps, M) (delta_{c,g_c-1}=0)."""
+    cases = [
+        ("Witness 1A (M=0)", o.PanelSpec(80, (2, 5, 14), (Fraction(1, 10000), Fraction(73, 100), Fraction(27, 200), Fraction(1349, 10000))), 1.0, 0.0),
+        ("Witness 1B (M=1/2000)", o.PanelSpec(80, (2, 5, 14), (Fraction(1, 10000), Fraction(73, 100), Fraction(27, 200), Fraction(1349, 10000))), 1.0, 1.0 / 2000.0),
+        ("Witness 1A pinned M=1/4000", o.PanelSpec(80, (2, 5, 14), (Fraction(1, 10000), Fraction(73, 100), Fraction(27, 200), Fraction(1349, 10000))), 1.0, 1.0 / 4000.0),
+        ("Witness 2A (M=0)", o.PanelSpec(200, (2, 8, 25), (Fraction(1, 100), Fraction(78, 100), Fraction(11, 100), Fraction(10, 100))), 1.0, 0.0),
+        ("Witness 2B (M=1/1000)", o.PanelSpec(200, (2, 8, 25), (Fraction(1, 100), Fraction(78, 100), Fraction(11, 100), Fraction(10, 100))), 1.0, 1.0 / 1000.0),
+        ("Witness 2A pinned M=1/2000", o.PanelSpec(200, (2, 8, 25), (Fraction(1, 100), Fraction(78, 100), Fraction(11, 100), Fraction(10, 100))), 1.0, 1.0 / 2000.0),
+        ("Witness 3 (CS-NYT, M=10)", o.PanelSpec(4, (2, 3), (Fraction(1, 10), Fraction(9, 20), Fraction(9, 20))), 1.0, 10.0),
+        ("Panel (a)", o.PanelSpec(14, (6, 9, 12), (Fraction(1, 20), Fraction(10, 20), Fraction(5, 20), Fraction(4, 20))), 0.02, 0.01),
+        ("Panel (b)", o.PanelSpec(10, (8, 9), (Fraction(4, 10), Fraction(3, 10), Fraction(3, 10))), 0.25, 0.02),
+        ("Panel (c)", o.PanelSpec(14, (2, 5, 8), (Fraction(1, 5), Fraction(2, 5), Fraction(1, 5), Fraction(1, 5))), 0.05, 0.03),
+        ("Frontier panel", o.PanelSpec(12, (4, 7, 10), (Fraction(3, 20), Fraction(7, 20), Fraction(5, 20), Fraction(5, 20))), 0.05, 0.02),
+    ]
+    rows: list[dict[str, Any]] = []
+    for label, pan, eps, M in cases:
+        W_nt = o.weights_cs_nt_float(pan)
+        W_nyt = o.weights_cs_nyt_float(pan)
+        W_bjs = o.weights_bjs_float(pan)
+        sym_nt = o.worst_case_bias_lp(pan, W_nt, eps, M)["bias"]
+        sym_nyt = o.worst_case_bias_lp(pan, W_nyt, eps, M)["bias"]
+        sym_bjs = o.worst_case_bias_lp(pan, W_bjs, eps, M)["bias"]
+        pin_nt = o.worst_case_bias_pinned_lp(pan, W_nt, eps, M)["bias"]
+        pin_nyt = o.worst_case_bias_pinned_lp(pan, W_nyt, eps, M)["bias"]
+        pin_bjs = o.worst_case_bias_pinned_lp(pan, W_bjs, eps, M)["bias"]
+        rows.append({
+            "label": label,
+            "symmetric": {"CS-NT": sym_nt, "CS-NYT": sym_nyt, "BJS": sym_bjs, "BJS_minus_CSNT": sym_bjs - sym_nt},
+            "pinned_delta_g_minus_1_eq_0": {"CS-NT": pin_nt, "CS-NYT": pin_nyt, "BJS": pin_bjs, "BJS_minus_CSNT": pin_bjs - pin_nt},
+        })
+    # Verify exact theoretical halving at M=0 and survival of BJS < CS-NT at half-M pinned
+    require(abs(rows[0]["pinned_delta_g_minus_1_eq_0"]["BJS"] - 0.5 * rows[0]["symmetric"]["BJS"]) < 1e-10, "Pinned M=0 halving check failed (1A)")
+    require(rows[2]["pinned_delta_g_minus_1_eq_0"]["BJS_minus_CSNT"] < 0.0, "Pinned M=1/4000 reversal check failed (1A)")
+    require(rows[5]["pinned_delta_g_minus_1_eq_0"]["BJS_minus_CSNT"] < 0.0, "Pinned M=1/2000 reversal check failed (2A)")
+    return {"cases": rows, "passed": True}
 
 
 def main() -> int:
@@ -214,57 +393,64 @@ def main() -> int:
     }
 
     # 1. Structural & Admissibility Battery (exact Fraction + <1e-11 float + BLUE check)
-    structural_checks = []
+    structural_checks: list[dict[str, Any]] = []
     for T, g, p in [
         (3, (2,), (Fraction(1, 2), Fraction(1, 2))),
         (6, (2, 4), (Fraction(1, 3), Fraction(1, 3), Fraction(1, 3))),
         (8, (2, 4, 6), (Fraction(1, 10), Fraction(3, 10), Fraction(3, 10), Fraction(3, 10))),
     ]:
         panel = o.PanelSpec(T=T, g=g, p=p)
-        # BJS == Minimax-MSE at eps=0, M=0 (BJS Theorem 1 BLUE check)
         W_bjs_f = o.weights_bjs_float(panel)
         mm0 = o.solve_minimax_mse(panel, 0.0, 0.0, 0.5)
         blue_diff = float(np.max(np.abs(W_bjs_f - mm0["W"])))
-        assert blue_diff < 1e-11
+        require(blue_diff < 1e-11, f"BLUE check failed on T={T}, g={g}: diff={blue_diff}")
 
-        # Exact closed-form Minimax-Bias floor B_min(M) independent of eps
         W_mmb_ex = o.weights_minimax_bias_exact(panel)
         c_mmb_1 = o.exact_rational_bias_certificate(panel, W_mmb_ex, Fraction(1, 10), Fraction(1, 5))
         c_mmb_2 = o.exact_rational_bias_certificate(panel, W_mmb_ex, Fraction(10), Fraction(1, 5))
-        assert c_mmb_1["primal_obj"] == c_mmb_2["primal_obj"]
+        eps_inv_ok = bool(c_mmb_1["passed"] and c_mmb_2["passed"] and c_mmb_1["primal_obj"] == c_mmb_2["primal_obj"])
+        require(eps_inv_ok, f"Minimax-Bias eps-invariance failed on T={T}, g={g}")
 
         structural_checks.append({
             "T": T,
             "g": list(g),
             "blue_match_err": blue_diff,
             "mm_bias_eps_invariance_exact": str(c_mmb_1["primal_obj"]),
-            "passed": True,
+            "exact_rational_ok": eps_inv_ok,
+            "passed": bool(blue_diff < 1e-11 and eps_inv_ok),
         })
 
-    # 2. Theorem 1 Spot-Check (C=1 strict CS-NT < BJS exact-rational certification)
-    c1_checks = []
+    # 2. Theorem 1 Spot-Checks (C=1: Minimax-Bias < CS-NT < BJS in exact Fraction)
+    c1_checks: list[dict[str, Any]] = []
     for T, g1, p0, M_f in [
         (3, 2, Fraction(1, 2), Fraction(1, 10)),
         (6, 4, Fraction(1, 5), Fraction(0)),
         (8, 5, Fraction(3, 10), Fraction(1, 2)),
     ]:
         panel = o.PanelSpec(T=T, g=(g1,), p=(p0, Fraction(1) - p0))
+        c_mmb = o.exact_rational_bias_certificate(panel, o.weights_minimax_bias_exact(panel), Fraction(1), M_f)
         c_nt = o.exact_rational_bias_certificate(panel, o.weights_cs_nt_exact(panel), Fraction(1), M_f)
         c_bjs = o.exact_rational_bias_certificate(panel, o.weights_bjs_exact(panel), Fraction(1), M_f)
-        assert c_nt["primal_obj"] < c_bjs["primal_obj"]
+        mmb_lt_nt = bool(c_mmb["primal_obj"] < c_nt["primal_obj"])
+        nt_lt_bjs = bool(c_nt["primal_obj"] < c_bjs["primal_obj"])
+        require(mmb_lt_nt and nt_lt_bjs, f"C=1 ordering failed on T={T}, g1={g1}, M={M_f}")
         c1_checks.append({
             "T": T,
             "g": [g1],
             "M_exact": str(M_f),
+            "mm_bias_exact": str(c_mmb["primal_obj"]),
             "cs_nt_exact": str(c_nt["primal_obj"]),
             "bjs_exact": str(c_bjs["primal_obj"]),
-            "strict_csnt_lt_bjs": True,
+            "strict_mmb_lt_csnt": mmb_lt_nt,
+            "strict_csnt_lt_bjs": nt_lt_bjs,
+            "exact_rational_ok": bool(c_mmb["passed"] and c_nt["passed"] and c_bjs["passed"] and mmb_lt_nt and nt_lt_bjs),
+            "passed": bool(c_mmb["passed"] and c_nt["passed"] and c_bjs["passed"] and mmb_lt_nt and nt_lt_bjs),
         })
 
-    # 3. Theorem 2 Exact-Rational Counterexamples (Disproof of WorstCaseBias(CS-NT) <= WorstCaseBias(BJS))
+    # 3. Theorem 2 Exact-Rational Counterexamples (Disproof of universal WorstCaseBias(CS-NT) <= WorstCaseBias(BJS))
     counterexamples = [
         verify_counterexample_exact(
-            "Compact C=3, T=80 BJS < CS-NT (M=0)",
+            "Witness 1A: Compact C=3, T=80 BJS < CS-NT (M=0)",
             T=80,
             g=(2, 5, 14),
             p_frac=(Fraction(1, 10000), Fraction(7300, 10000), Fraction(1350, 10000), Fraction(1349, 10000)),
@@ -273,7 +459,7 @@ def main() -> int:
             compare_est="BJS",
         ),
         verify_counterexample_exact(
-            "Compact C=3, T=80 BJS < CS-NT (strictly positive M=1/2000)",
+            "Witness 1B: Compact C=3, T=80 BJS < CS-NT (M=1/2000)",
             T=80,
             g=(2, 5, 14),
             p_frac=(Fraction(1, 10000), Fraction(7300, 10000), Fraction(1350, 10000), Fraction(1349, 10000)),
@@ -282,7 +468,7 @@ def main() -> int:
             compare_est="BJS",
         ),
         verify_counterexample_exact(
-            "Clean percentage C=3, T=200 BJS < CS-NT (M=0)",
+            "Witness 2A: Clean percentage C=3, T=200 BJS < CS-NT (M=0)",
             T=200,
             g=(2, 8, 25),
             p_frac=(Fraction(1, 100), Fraction(78, 100), Fraction(11, 100), Fraction(10, 100)),
@@ -291,7 +477,7 @@ def main() -> int:
             compare_est="BJS",
         ),
         verify_counterexample_exact(
-            "Clean percentage C=3, T=200 BJS < CS-NT (strictly positive M=1/1000)",
+            "Witness 2B: Clean percentage C=3, T=200 BJS < CS-NT (M=1/1000)",
             T=200,
             g=(2, 8, 25),
             p_frac=(Fraction(1, 100), Fraction(78, 100), Fraction(11, 100), Fraction(10, 100)),
@@ -300,7 +486,7 @@ def main() -> int:
             compare_est="BJS",
         ),
         verify_counterexample_exact(
-            "Minimal C=2, T=4 CS-NYT < CS-NT (M=10)",
+            "Witness 3: Minimal C=2, T=4 CS-NYT < CS-NT (M=10)",
             T=4,
             g=(2, 3),
             p_frac=(Fraction(1, 10), Fraction(9, 20), Fraction(9, 20)),
@@ -310,10 +496,10 @@ def main() -> int:
         ),
     ]
 
-    # 4. Applied-Realistic Showcase Panels (a), (b), (c) (min cohort share >= 0.05)
+    # 4. Search-Selected Showcase Panels (min cohort share >= 0.05)
     showcases = {
         "panel_a_csnt_loses_to_bjs": verify_showcase_panel(
-            "Panel (a): CS-NT loses sharply to BJS",
+            "Panel (a): CS-NT loses sharply to BJS (small never-treated share, noisy panel)",
             T=14,
             g=(6, 9, 12),
             p_frac=(Fraction(1, 20), Fraction(10, 20), Fraction(5, 20), Fraction(4, 20)),
@@ -322,7 +508,7 @@ def main() -> int:
             sigma=0.35,
         ),
         "panel_b_bjs_loses_to_csnt": verify_showcase_panel(
-            "Panel (b): BJS loses sharply to CS-NT",
+            "Panel (b): BJS loses sharply to CS-NT (long pre-period, short post-horizon, low noise)",
             T=10,
             g=(8, 9),
             p_frac=(Fraction(4, 10), Fraction(3, 10), Fraction(3, 10)),
@@ -330,8 +516,8 @@ def main() -> int:
             M_frac=Fraction(1, 50),
             sigma=0.04,
         ),
-        "panel_c_flat_pretrend_sign_flip": verify_showcase_panel(
-            "Panel (c): Visually flat pre-trend (|delta|<=0.05) flips sign of BJS/CS-NT/CS-NYT",
+        "panel_c_bounded_pretrend_sign_flip": verify_showcase_panel(
+            "Panel (c): Bounded pre-trend (|delta_pre|<=0.05) with compounding post-drift (max |delta|=3.59) flips sign of BJS/CS-NT/CS-NYT",
             T=14,
             g=(2, 5, 8),
             p_frac=(Fraction(1, 5), Fraction(2, 5), Fraction(1, 5), Fraction(1, 5)),
@@ -342,20 +528,50 @@ def main() -> int:
         ),
     }
 
-    assert showcases["panel_a_csnt_loses_to_bjs"]["ratios"]["csnt_over_bjs_rmse"] > 2.0
-    assert showcases["panel_b_bjs_loses_to_csnt"]["ratios"]["bjs_over_csnt_rmse"] > 2.0
+    ratio_a_ok = bool(showcases["panel_a_csnt_loses_to_bjs"]["ratios"]["csnt_over_bjs_rmse"] > 2.0)
+    ratio_b_ok = bool(showcases["panel_b_bjs_loses_to_csnt"]["ratios"]["bjs_over_csnt_rmse"] > 2.0)
+    require(ratio_a_ok and ratio_b_ok, "Showcase 2x RMSE ratio checks failed")
 
-    # 5. Figure verification
-    assert fig_path.is_file() and fig_path.stat().st_size > 50_000, "Missing or invalid showdown PNG"
+    # 5. Certified 3-Regime RMSE Frontier (every sigma certified to 0 <= gap < 1e-8)
+    frontier_check = verify_rmse_frontier()
+
+    # 6. Pinned delta_{g-1}=0 vs Symmetric |delta_pre|<=eps sensitivity check
+    sensitivity_check = verify_pinned_vs_symmetric_sensitivity()
+
+    # 7. Figure verification
+    fig_ok = bool(fig_path.is_file() and fig_path.stat().st_size > 50_000)
+    require(fig_ok, "Missing or invalid showdown PNG")
     fig_sha = sha256_file(fig_path)
+
+    # Dynamically compute exact_rational_verified and overall_status from actual check booleans
+    exact_rational_verified = bool(
+        all(c["exact_rational_ok"] for c in structural_checks)
+        and all(c["exact_rational_ok"] for c in c1_checks)
+        and all(c["exact_rational_ok"] for c in counterexamples)
+        and all(sc["exact_rational_ok"] for sc in showcases.values())
+        and frontier_check["exact_rational_ok"]
+    )
+    all_passed = bool(
+        exact_rational_verified
+        and all(c["passed"] for c in structural_checks)
+        and all(c["passed"] for c in c1_checks)
+        and all(c["passed"] for c in counterexamples)
+        and all(sc["passed"] for sc in showcases.values())
+        and ratio_a_ok
+        and ratio_b_ok
+        and frontier_check["passed"]
+        and sensitivity_check["passed"]
+        and fig_ok
+    )
+    overall_status = "PASS" if all_passed else "FAIL"
 
     elapsed = time.time() - t0
     report = {
         "campaign": "ECON-004",
         "slug": "econ_004_did_minimax",
-        "overall_status": "PASS",
-        "exact_rational_verified": True,
-        "conjecture_verdict": "DISPROVED_FOR_STAGGERED_C_GE_3__PROVED_FOR_C_EQ_1_AND_NONPOS_PREWEIGHTS",
+        "overall_status": overall_status,
+        "exact_rational_verified": exact_rational_verified,
+        "conjecture_verdict": "DISPROVED_BY_EXACT_RATIONAL_C3_WITNESSES__PROVED_FOR_NONPOS_PREWEIGHTS_AND_C1",
         "elapsed_seconds": round(elapsed, 2),
         "immutable_hashes": immutable_hashes,
         "figure_sha256": fig_sha,
@@ -363,25 +579,35 @@ def main() -> int:
         "theorem_1_c1_spot_checks": c1_checks,
         "theorem_2_exact_rational_counterexamples": counterexamples,
         "showcase_panels": showcases,
+        "rmse_frontier_certification": frontier_check,
+        "pinned_vs_symmetric_sensitivity": sensitivity_check,
     }
 
     out_path = SCRIPT_DIR / "verification.json"
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    require(all_passed, "Computed overall_status != PASS")
+
     print(f"[PASS] Campaign ECON-004 full exact-rational & numerical verification passed in {elapsed:.2f}s.")
     print(f"       Wrote {out_path}")
     for ce in counterexamples:
         print(
             f"       [EXACT CERT] {ce['label']}: "
             f"{ce['compare_estimator']}={ce['cmp_bias_float']:.6f} < CS-NT={ce['cs_nt_bias_float']:.6f} "
-            f"(diff={ce['diff_exact_float']:+.6f})"
+            f"(diff={ce['diff_exact_float']:+.6f}, rel={ce['rel_diff_pct']:+.4f}%)"
         )
-    sf = showcases["panel_c_flat_pretrend_sign_flip"]["true_att_plus1_under_neg_bjs_adversary"]
     print(
-        f"       [SIGN FLIP ] Panel (c) true ATT=+1 -> "
-        f"BJS={sf['BJS']['exact']} ({sf['BJS']['float']:+.4f}), "
-        f"CS-NYT={sf['CS-NYT']['exact']} ({sf['CS-NYT']['float']:+.4f}), "
-        f"CS-NT={sf['CS-NT']['exact']} ({sf['CS-NT']['float']:+.4f}), "
-        f"Minimax-MSE={sf['Minimax-MSE']['float']:+.4f}"
+        f"       [FRONTIER  ] All {len(frontier_check['points'])} sigma points certified: "
+        f"gap in [{frontier_check['min_optimality_gap']:.2e}, {frontier_check['max_optimality_gap']:.2e}] (<1e-8 one-sided)"
+    )
+    sf_ex = showcases["panel_c_bounded_pretrend_sign_flip"]["true_att_plus1_under_neg_bjs_adversary_exact"]
+    sf_fl = showcases["panel_c_bounded_pretrend_sign_flip"]["true_att_plus1_under_neg_bjs_adversary_float"]
+    print(
+        f"       [PANEL (c) ] True ATT=+1 -> "
+        f"BJS={sf_ex['BJS']['exact']} ({sf_ex['BJS']['float']:+.4f}), "
+        f"CS-NYT={sf_ex['CS-NYT']['exact']} ({sf_ex['CS-NYT']['float']:+.4f}), "
+        f"CS-NT={sf_ex['CS-NT']['exact']} ({sf_ex['CS-NT']['float']:+.4f}), "
+        f"Minimax-MSE E[est]={sf_fl['Minimax-MSE']['expected_estimate_float']:+.4f} "
+        f"(SD={sf_fl['Minimax-MSE']['sampling_sd_float']:.4f})"
     )
     return 0
 
