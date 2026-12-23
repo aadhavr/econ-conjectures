@@ -42,10 +42,13 @@ Each campaign directory `campaigns/<campaign_slug>/` must contain:
 
 ## 5. Verification Status Badges (`README.md`)
 
-In the root `README.md` Campaigns table, verification badges must strictly reflect repository state and are enforced by `scripts/check_readme_verification.py`:
-- `✅` — `verification.json` reports `"overall_status": "PASS"`, exact-rational checks pass, AND `ROOT_REVIEW.md` is marked `APPROVED_FOR_MAIN`.
-- `🧪` — `verification.json` reports `"overall_status": "PASS"` with exact-rational checks passing on `research`, awaiting external referee audit (`PENDING_EXTERNAL_AUDIT` in `ROOT_REVIEW.md`).
-- `⬜` — In progress / unverified / failed verification.
+In the root `README.md` Results table, verification badges must strictly reflect repository state and are enforced by `scripts/check_readme_verification.py`:
+- `✅` — Full Lean 4 machine-checked formalization + `verification.json` `PASS` + `ROOT_REVIEW.md` `APPROVED_FOR_MAIN`.
+- `🟢` — Partial Lean 4 formalization + computer-assisted certificate + `PASS` + `APPROVED_FOR_MAIN`.
+- `🟡` — Exact-rational (`fractions.Fraction`) / certified LP computer-assisted proof + `PASS` + `APPROVED_FOR_MAIN` (no Lean formalization).
+- `🧪` — Exact-rational verified on `research`, awaiting external referee audit (`PENDING_EXTERNAL_AUDIT` in `ROOT_REVIEW.md`).
+- `⬜` — Audited written proof + cross-check script, or in-progress entry.
+- `★` — Optional suffix for outside human confirmation.
 
 Agents MUST run `.venv/bin/python scripts/check_readme_verification.py` before every commit.
 

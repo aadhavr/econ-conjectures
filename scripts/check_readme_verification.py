@@ -3,16 +3,20 @@
 Cinna-style README & Campaign Verification Compliance Checker.
 
 Verifies that:
-1. Every campaign listed in README.md exists under campaigns/<slug>/ and has all
-   required governance artifacts (SPEC.md, oracle.py, verify.py, verification.json,
-   PROOF.md, PRIOR_AUDIT.md, MORNING_REPORT.md).
+1. Every campaign listed in the root README.md Results table exists under
+   campaigns/<slug>/ and has all required governance artifacts (SPEC.md,
+   oracle.py, verify.py, verification.json, PROOF.md, PRIOR_AUDIT.md,
+   MORNING_REPORT.md).
 2. verification.json reports overall_status == "PASS", exact_rational_verified == True,
-   and matching SHA-256 hashes for immutable SPEC.md and oracle.py.
-3. README.md verification badge matches both verification.json and ROOT_REVIEW.md
-   audit status:
-     - ✅ requires overall_status == "PASS" AND ROOT_REVIEW.md == APPROVED_FOR_MAIN
-     - 🧪 requires overall_status == "PASS" AND ROOT_REVIEW.md == PENDING_EXTERNAL_AUDIT
-     - ⬜ is allowed for incomplete/in-progress entries.
+   and matching SHA-256 hashes for anchored SPEC.md and oracle.py.
+3. README.md verification badge matches both verification.json, Lean artifacts
+   (if claiming ✅/🟢), and ROOT_REVIEW.md audit status:
+     - ✅ : Full Lean 4 formalization + overall_status == "PASS" + APPROVED_FOR_MAIN
+     - 🟢 : Partial Lean 4 + computer-assisted + overall_status == "PASS" + APPROVED_FOR_MAIN
+     - 🟡 : Exact-rational / certified LP computer-assisted proof + overall_status == "PASS" + APPROVED_FOR_MAIN
+     - 🧪 : Exact-rational verified on research + PENDING_EXTERNAL_AUDIT
+     - ⬜ : Audited written proof / in-progress entry.
+   (Optional ★ suffix denotes outside human confirmation.)
 4. Every campaign directory under campaigns/ is tracked in README.md (no orphan results).
 """
 
@@ -58,7 +62,8 @@ def parse_root_review_status() -> str:
     return m.group(1)
 
 
-def parse_readme_table() -> list[dict[str, str]]:
+def parse_readme_results_table() -> list[dict[str, str]]:
+    """Parse the Results (or legacy Campaigns) Markdown table from README.md."""
     if not README_PATH.exists():
         raise RuntimeError("Missing README.md")
     lines = README_PATH.read_text(encoding="utf-8").splitlines()
@@ -67,7 +72,10 @@ def parse_readme_table() -> list[dict[str, str]]:
     headers: list[str] = []
     for line in lines:
         stripped = line.strip()
-        if stripped.startswith("|") and "Campaign" in stripped and "Slug" in stripped:
+        if not in_table and stripped.startswith("|") and (
+            ("Verification" in stripped and ("Problem" in stripped or "#" in stripped))
+            or ("Campaign" in stripped and "Slug" in stripped)
+        ):
             headers = [c.strip() for c in stripped.strip("|").split("|")]
             in_table = True
             continue
@@ -81,36 +89,55 @@ def parse_readme_table() -> list[dict[str, str]]:
                 raise RuntimeError(f"Malformed README table row: {line}")
             rows.append(dict(zip(headers, cells)))
     if not rows:
-        raise RuntimeError("No Campaigns table found in README.md")
+        raise RuntimeError("No Results table found in README.md")
     return rows
 
 
-def extract_slug(cell: str) -> str:
-    m = re.search(r"`([a-z0-9_]+)`", cell)
-    if m:
-        return m.group(1)
-    return cell.strip()
+def extract_slug_and_id(row: dict[str, str]) -> tuple[str, str]:
+    """Extract (label, campaign_slug) from either Results or legacy Campaigns row."""
+    if "Slug" in row:
+        m = re.search(r"`([a-z0-9_]+)`", row["Slug"])
+        slug = m.group(1) if m else row["Slug"].strip()
+        return row.get("Campaign", slug), slug
+
+    joined = " ".join(row.values())
+    m = re.search(r"campaigns/([a-z0-9_]+)/", joined)
+    if not m:
+        raise RuntimeError(f"Could not find campaigns/<slug>/ link in README row: {row}")
+    slug = m.group(1)
+    rank = row.get("#", "").strip()
+    label = f"#{rank} {slug}" if rank else slug
+    return label, slug
+
+
+def has_lean_files(cdir: Path) -> bool:
+    return any(cdir.rglob("*.lean")) or (ROOT / "lean").is_dir() and any((ROOT / "lean").rglob("*.lean"))
 
 
 def main() -> int:
     errors: list[str] = []
     try:
         audit_status = parse_root_review_status()
-        rows = parse_readme_table()
+        rows = parse_readme_results_table()
     except Exception as exc:
         print(f"[FAIL] Governance parse error: {exc}", file=sys.stderr)
         return 1
 
     listed_slugs: set[str] = set()
     for row in rows:
-        campaign_id = row.get("Campaign", "?")
-        slug = extract_slug(row.get("Slug", ""))
-        badge = row.get("Verified", "").strip()
+        try:
+            label, slug = extract_slug_and_id(row)
+        except Exception as exc:
+            errors.append(str(exc))
+            continue
+
+        raw_badge = (row.get("Verification") or row.get("Verified") or "").strip()
+        badge = raw_badge.replace("★", "").strip()
         listed_slugs.add(slug)
 
         cdir = CAMPAIGNS_DIR / slug
         if not cdir.is_dir():
-            errors.append(f"{campaign_id} ({slug}): directory {cdir} does not exist")
+            errors.append(f"{label}: directory {cdir} does not exist")
             continue
 
         if badge == "⬜":
@@ -119,7 +146,7 @@ def main() -> int:
         for fname in REQUIRED_FILES:
             fpath = cdir / fname
             if not fpath.is_file():
-                errors.append(f"{campaign_id} ({slug}): missing required file {fname}")
+                errors.append(f"{label}: missing required file {fname}")
 
         vpath = cdir / "verification.json"
         if not vpath.is_file():
@@ -128,17 +155,17 @@ def main() -> int:
         try:
             vdata = json.loads(vpath.read_text(encoding="utf-8"))
         except Exception as exc:
-            errors.append(f"{campaign_id} ({slug}): invalid verification.json: {exc}")
+            errors.append(f"{label}: invalid verification.json: {exc}")
             continue
 
         overall = vdata.get("overall_status")
         exact_ok = vdata.get("exact_rational_verified")
         if overall != "PASS":
-            errors.append(f"{campaign_id} ({slug}): verification.json overall_status={overall!r} != 'PASS'")
+            errors.append(f"{label}: verification.json overall_status={overall!r} != 'PASS'")
         if exact_ok is not True:
-            errors.append(f"{campaign_id} ({slug}): verification.json exact_rational_verified={exact_ok!r} != True")
+            errors.append(f"{label}: verification.json exact_rational_verified={exact_ok!r} != True")
 
-        # Verify immutable anchor file hashes
+        # Verify anchored file hashes
         hashes = vdata.get("immutable_hashes", {})
         for anchor in ("SPEC.md", "oracle.py"):
             apath = cdir / anchor
@@ -147,25 +174,39 @@ def main() -> int:
                 recorded = hashes.get(anchor)
                 if recorded != actual:
                     errors.append(
-                        f"{campaign_id} ({slug}): SHA-256 mismatch for immutable {anchor}: "
+                        f"{label}: SHA-256 mismatch for {anchor}: "
                         f"recorded={recorded}, actual={actual}"
                     )
 
-        # Verify badge consistency with ROOT_REVIEW.md
-        if badge == "✅":
+        # Verify badge consistency with ROOT_REVIEW.md and Lean presence
+        if badge in ("✅", "🟢"):
             if audit_status != "APPROVED_FOR_MAIN":
                 errors.append(
-                    f"{campaign_id} ({slug}): README badge is ✅ but ROOT_REVIEW.md status is {audit_status!r} "
+                    f"{label}: README badge is {badge} but ROOT_REVIEW.md status is {audit_status!r} "
+                    "(must be APPROVED_FOR_MAIN)"
+                )
+            if not has_lean_files(cdir):
+                errors.append(
+                    f"{label}: README badge is {badge} (Lean 4 formalization) but no .lean files exist; "
+                    "use 🟡 for exact-rational / certified LP computer-assisted proofs"
+                )
+        elif badge == "🟡":
+            if audit_status != "APPROVED_FOR_MAIN":
+                errors.append(
+                    f"{label}: README badge is 🟡 but ROOT_REVIEW.md status is {audit_status!r} "
                     "(must be APPROVED_FOR_MAIN)"
                 )
         elif badge == "🧪":
             if audit_status != "PENDING_EXTERNAL_AUDIT":
                 errors.append(
-                    f"{campaign_id} ({slug}): README badge is 🧪 but ROOT_REVIEW.md status is {audit_status!r} "
+                    f"{label}: README badge is 🧪 but ROOT_REVIEW.md status is {audit_status!r} "
                     "(expected PENDING_EXTERNAL_AUDIT)"
                 )
         else:
-            errors.append(f"{campaign_id} ({slug}): unrecognized Verified badge {badge!r} (use ✅, 🧪, or ⬜)")
+            errors.append(
+                f"{label}: unrecognized Verification badge {raw_badge!r} "
+                "(use ✅, 🟢, 🟡, 🧪, or ⬜, optionally with ★)"
+            )
 
     # Check for orphan campaign directories not listed in README.md
     if CAMPAIGNS_DIR.is_dir():
