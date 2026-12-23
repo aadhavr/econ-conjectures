@@ -1,0 +1,18 @@
+# Local Python environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# OS & editor artifacts
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Temporary / scratch outputs
+*.tmp
+*.log
+.mplconfig/

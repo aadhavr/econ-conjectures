@@ -1,0 +1,476 @@
+{
+  "campaign": "ECON-004",
+  "slug": "econ_004_did_minimax",
+  "overall_status": "PASS",
+  "exact_rational_verified": true,
+  "conjecture_verdict": "DISPROVED_FOR_STAGGERED_C_GE_3__PROVED_FOR_C_EQ_1_AND_NONPOS_PREWEIGHTS",
+  "elapsed_seconds": 35.81,
+  "immutable_hashes": {
+    "SPEC.md": "af317bf431a31e26c1a96a87c9543f1bb25b21826a03480df2506cc6899a543c",
+    "oracle.py": "40705edb98a2db9275e9353c63bf3a19ee63bf7566c8a9ca8efcdc4fd828ea7d"
+  },
+  "figure_sha256": "3940417af8d257e29d3dadda11b1df1fd7d314805832a4efd857b3f1e0ee971c",
+  "structural_checks": [
+    {
+      "T": 3,
+      "g": [
+        2
+      ],
+      "blue_match_err": 0.0,
+      "mm_bias_eps_invariance_exact": "1/5",
+      "passed": true
+    },
+    {
+      "T": 6,
+      "g": [
+        2,
+        4
+      ],
+      "blue_match_err": 0.0,
+      "mm_bias_eps_invariance_exact": "4/5",
+      "passed": true
+    },
+    {
+      "T": 8,
+      "g": [
+        2,
+        4,
+        6
+      ],
+      "blue_match_err": 0.0,
+      "mm_bias_eps_invariance_exact": "4/3",
+      "passed": true
+    }
+  ],
+  "theorem_1_c1_spot_checks": [
+    {
+      "T": 3,
+      "g": [
+        2
+      ],
+      "M_exact": "1/10",
+      "cs_nt_exact": "21/10",
+      "bjs_exact": "31/10",
+      "strict_csnt_lt_bjs": true
+    },
+    {
+      "T": 6,
+      "g": [
+        4
+      ],
+      "M_exact": "0",
+      "cs_nt_exact": "1",
+      "bjs_exact": "2",
+      "strict_csnt_lt_bjs": true
+    },
+    {
+      "T": 8,
+      "g": [
+        5
+      ],
+      "M_exact": "1/2",
+      "cs_nt_exact": "4",
+      "bjs_exact": "27/5",
+      "strict_csnt_lt_bjs": true
+    }
+  ],
+  "theorem_2_exact_rational_counterexamples": [
+    {
+      "label": "Compact C=3, T=80 BJS < CS-NT (M=0)",
+      "T": 80,
+      "g": [
+        2,
+        5,
+        14
+      ],
+      "p_exact": [
+        "1/10000",
+        "73/100",
+        "27/200",
+        "1349/10000"
+      ],
+      "eps_exact": "1",
+      "M_exact": "0",
+      "compare_estimator": "BJS",
+      "cs_nt_bias_exact": "51312319/822991",
+      "cs_nt_bias_float": 62.348578538525935,
+      "cmp_bias_exact": "1385275460/22220757",
+      "cmp_bias_float": 62.341506187210456,
+      "diff_exact_float": -0.007072351315483986,
+      "exact_strict_inequality_holds": true,
+      "cs_nt_strong_duality_exact": true,
+      "cmp_strong_duality_exact": true,
+      "passed": true
+    },
+    {
+      "label": "Compact C=3, T=80 BJS < CS-NT (strictly positive M=1/2000)",
+      "T": 80,
+      "g": [
+        2,
+        5,
+        14
+      ],
+      "p_exact": [
+        "1/10000",
+        "73/100",
+        "27/200",
+        "1349/10000"
+      ],
+      "eps_exact": "1",
+      "M_exact": "1/2000",
+      "compare_estimator": "BJS",
+      "cs_nt_bias_exact": "310440744721/4937946000",
+      "cs_nt_bias_float": 62.868396033694985,
+      "cmp_bias_exact": "209535882691/3333113550",
+      "cmp_bias_float": 62.864909805128,
+      "diff_exact_float": -0.0034862285669805637,
+      "exact_strict_inequality_holds": true,
+      "cs_nt_strong_duality_exact": true,
+      "cmp_strong_duality_exact": true,
+      "passed": true
+    },
+    {
+      "label": "Clean percentage C=3, T=200 BJS < CS-NT (M=0)",
+      "T": 200,
+      "g": [
+        2,
+        8,
+        25
+      ],
+      "p_exact": [
+        "1/100",
+        "39/50",
+        "11/100",
+        "1/10"
+      ],
+      "eps_exact": "1",
+      "M_exact": "0",
+      "compare_estimator": "BJS",
+      "cs_nt_bias_exact": "167596/1029",
+      "cs_nt_bias_float": 162.87269193391643,
+      "cmp_bias_exact": "363109550/2229843",
+      "cmp_bias_float": 162.8408591995042,
+      "diff_exact_float": -0.03183273441224337,
+      "exact_strict_inequality_holds": true,
+      "cs_nt_strong_duality_exact": true,
+      "cmp_strong_duality_exact": true,
+      "passed": true
+    },
+    {
+      "label": "Clean percentage C=3, T=200 BJS < CS-NT (strictly positive M=1/1000)",
+      "T": 200,
+      "g": [
+        2,
+        8,
+        25
+      ],
+      "p_exact": [
+        "1/100",
+        "39/50",
+        "11/100",
+        "1/10"
+      ],
+      "eps_exact": "1",
+      "M_exact": "1/1000",
+      "compare_estimator": "BJS",
+      "cs_nt_bias_exact": "8587722671/50678250",
+      "cs_nt_bias_float": 169.45578568715376,
+      "cmp_bias_exact": "3778471211/22298430",
+      "cmp_bias_float": 169.45010079184948,
+      "diff_exact_float": -0.005684895304288239,
+      "exact_strict_inequality_holds": true,
+      "cs_nt_strong_duality_exact": true,
+      "cmp_strong_duality_exact": true,
+      "passed": true
+    },
+    {
+      "label": "Minimal C=2, T=4 CS-NYT < CS-NT (M=10)",
+      "T": 4,
+      "g": [
+        2,
+        3
+      ],
+      "p_exact": [
+        "1/10",
+        "9/20",
+        "9/20"
+      ],
+      "eps_exact": "1",
+      "M_exact": "10",
+      "compare_estimator": "CS-NYT",
+      "cs_nt_bias_exact": "58/3",
+      "cs_nt_bias_float": 19.333333333333332,
+      "cmp_bias_exact": "620/33",
+      "cmp_bias_float": 18.78787878787879,
+      "diff_exact_float": -0.5454545454545454,
+      "exact_strict_inequality_holds": true,
+      "cs_nt_strong_duality_exact": true,
+      "cmp_strong_duality_exact": true,
+      "passed": true
+    }
+  ],
+  "showcase_panels": {
+    "panel_a_csnt_loses_to_bjs": {
+      "label": "Panel (a): CS-NT loses sharply to BJS",
+      "T": 14,
+      "g": [
+        6,
+        9,
+        12
+      ],
+      "p_exact": [
+        "1/20",
+        "1/2",
+        "1/4",
+        "1/5"
+      ],
+      "min_share": 0.05,
+      "eps_exact": "1/50",
+      "M_exact": "1/100",
+      "sigma": 0.35,
+      "estimators_exact": {
+        "CS-NT": {
+          "exact_bias": "1217/5650",
+          "bias_float": 0.21539823008849557,
+          "exact_var": "178800/12769",
+          "var_float": 14.002662698723471,
+          "rmse_float": 1.3272989784215468,
+          "strong_duality_exact": true
+        },
+        "CS-NYT": {
+          "exact_bias": "251/1130",
+          "bias_float": 0.22212389380530972,
+          "exact_var": "65200/12769",
+          "var_float": 5.106116375597149,
+          "rmse_float": 0.8214854108320385,
+          "strong_duality_exact": true
+        },
+        "BJS": {
+          "exact_bias": "19346/76275",
+          "bias_float": 0.25363487381186495,
+          "exact_var": "257600/114921",
+          "var_float": 2.241539840412109,
+          "rmse_float": 0.5821677418614363,
+          "strong_duality_exact": true
+        },
+        "Minimax-Bias": {
+          "exact_bias": "1391/11300",
+          "bias_float": 0.12309734513274337,
+          "exact_var": "7520400/12769",
+          "var_float": 588.9576317644295,
+          "rmse_float": 8.494849195101779,
+          "strong_duality_exact": true
+        }
+      },
+      "minimax_mse": {
+        "bias_float": 0.2508079711197068,
+        "var_float": 2.2473264278618235,
+        "rmse_float": 0.5815514816336186,
+        "mse_lower_bound": 0.3382021257902261,
+        "optimality_gap": 3.091971123581061e-14,
+        "admissibility_passed": true
+      },
+      "ratios": {
+        "csnt_over_bjs_rmse": 2.2799253256073775,
+        "bjs_over_csnt_rmse": 0.4386108565786459,
+        "bjs_over_mm_mse_rmse": 1.0010596830156577
+      },
+      "true_att_plus1_under_neg_bjs_adversary": {
+        "CS-NT": {
+          "exact": "4441/5650",
+          "float": 0.7860176991150443
+        },
+        "CS-NYT": {
+          "exact": "2199/2825",
+          "float": 0.7784070796460177
+        },
+        "BJS": {
+          "exact": "56929/76275",
+          "float": 0.746365126188135
+        },
+        "Minimax-Bias": {
+          "exact": "9909/11300",
+          "float": 0.8769026548672566
+        },
+        "Minimax-MSE": {
+          "float": 0.7491920288802931
+        }
+      },
+      "passed": true
+    },
+    "panel_b_bjs_loses_to_csnt": {
+      "label": "Panel (b): BJS loses sharply to CS-NT",
+      "T": 10,
+      "g": [
+        8,
+        9
+      ],
+      "p_exact": [
+        "2/5",
+        "3/10",
+        "3/10"
+      ],
+      "min_share": 0.3,
+      "eps_exact": "1/4",
+      "M_exact": "1/50",
+      "sigma": 0.04,
+      "estimators_exact": {
+        "CS-NT": {
+          "exact_bias": "73/350",
+          "bias_float": 0.20857142857142857,
+          "exact_var": "140/27",
+          "var_float": 5.185185185185185,
+          "rmse_float": 0.22759248035166468,
+          "strong_duality_exact": true
+        },
+        "CS-NYT": {
+          "exact_bias": "93/490",
+          "bias_float": 0.18979591836734694,
+          "exact_var": "995/189",
+          "var_float": 5.264550264550264,
+          "rmse_float": 0.21082165698093042,
+          "strong_duality_exact": true
+        },
+        "BJS": {
+          "exact_bias": "1993/4200",
+          "bias_float": 0.4745238095238095,
+          "exact_var": "4750/1701",
+          "var_float": 2.792475014697237,
+          "rmse_float": 0.4792085201960669,
+          "strong_duality_exact": true
+        },
+        "Minimax-Bias": {
+          "exact_bias": "1/30",
+          "bias_float": 0.03333333333333333,
+          "exact_var": "215/9",
+          "var_float": 23.88888888888889,
+          "rmse_float": 0.19832633040858025,
+          "strong_duality_exact": true
+        }
+      },
+      "minimax_mse": {
+        "bias_float": 0.06806027411248933,
+        "var_float": 7.0982037120011565,
+        "rmse_float": 0.1264489100446067,
+        "mse_lower_bound": 0.015989326887526155,
+        "optimality_gap": -3.605711909604459e-11,
+        "admissibility_passed": true
+      },
+      "ratios": {
+        "csnt_over_bjs_rmse": 0.4749341273367715,
+        "bjs_over_csnt_rmse": 2.10555515479078,
+        "bjs_over_mm_mse_rmse": 3.789740220196592
+      },
+      "true_att_plus1_under_neg_bjs_adversary": {
+        "CS-NT": {
+          "exact": "277/350",
+          "float": 0.7914285714285715
+        },
+        "CS-NYT": {
+          "exact": "397/490",
+          "float": 0.810204081632653
+        },
+        "BJS": {
+          "exact": "2207/4200",
+          "float": 0.5254761904761904
+        },
+        "Minimax-Bias": {
+          "exact": "29/30",
+          "float": 0.9666666666666667
+        },
+        "Minimax-MSE": {
+          "float": 0.9319397278782212
+        }
+      },
+      "passed": true
+    },
+    "panel_c_flat_pretrend_sign_flip": {
+      "label": "Panel (c): Visually flat pre-trend (|delta|<=0.05) flips sign of BJS/CS-NT/CS-NYT",
+      "T": 14,
+      "g": [
+        2,
+        5,
+        8
+      ],
+      "p_exact": [
+        "1/5",
+        "2/5",
+        "1/5",
+        "1/5"
+      ],
+      "min_share": 0.2,
+      "eps_exact": "1/20",
+      "M_exact": "3/100",
+      "sigma": 0.05,
+      "estimators_exact": {
+        "CS-NT": {
+          "exact_bias": "193/156",
+          "bias_float": 1.2371794871794872,
+          "exact_var": "2000/507",
+          "var_float": 3.9447731755424065,
+          "rmse_float": 1.2411587394191588,
+          "strong_duality_exact": true
+        },
+        "CS-NYT": {
+          "exact_bias": "3629/2925",
+          "bias_float": 1.2406837606837606,
+          "exact_var": "4850/1521",
+          "var_float": 3.188691650230112,
+          "rmse_float": 1.2438922474032765,
+          "strong_duality_exact": true
+        },
+        "BJS": {
+          "exact_bias": "121493/93600",
+          "bias_float": 1.2980021367521368,
+          "exact_var": "10325/6084",
+          "var_float": 1.6970742932281393,
+          "rmse_float": 1.2996354230114624,
+          "strong_duality_exact": true
+        },
+        "Minimax-Bias": {
+          "exact_bias": "73/100",
+          "bias_float": 0.73,
+          "exact_var": "162380/507",
+          "var_float": 320.27613412228794,
+          "rmse_float": 1.1548118181356304,
+          "strong_duality_exact": true
+        }
+      },
+      "minimax_mse": {
+        "bias_float": 0.8763626248833477,
+        "var_float": 116.57455637035531,
+        "rmse_float": 1.0292948271599929,
+        "mse_lower_bound": 1.0594478423297637,
+        "optimality_gap": -1.1114442699522442e-09,
+        "admissibility_passed": true
+      },
+      "ratios": {
+        "csnt_over_bjs_rmse": 0.9550053172167285,
+        "bjs_over_csnt_rmse": 1.0471145887589446,
+        "bjs_over_mm_mse_rmse": 1.2626464145335183
+      },
+      "true_att_plus1_under_neg_bjs_adversary": {
+        "CS-NT": {
+          "exact": "-37/156",
+          "float": -0.23717948717948717
+        },
+        "CS-NYT": {
+          "exact": "-704/2925",
+          "float": -0.24068376068376068
+        },
+        "BJS": {
+          "exact": "-27893/93600",
+          "float": -0.29800213675213677
+        },
+        "Minimax-Bias": {
+          "exact": "27/100",
+          "float": 0.27
+        },
+        "Minimax-MSE": {
+          "float": 0.157116248069476
+        }
+      },
+      "passed": true
+    }
+  }
+}
