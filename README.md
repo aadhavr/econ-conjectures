@@ -6,19 +6,18 @@ An oracle-first theoretical and computational econometrics discovery repository 
 
 | Campaign | Slug | Conjecture / Problem | Verdict | Verified |
 | :--- | :--- | :--- | :--- | :---: |
-| ECON-004 | `econ_004_did_minimax` | Modern Staggered-DiD Worst-Case Bias (`CS-NT` vs `BJS`) & Minimax-MSE Showdown under Pre-Trend-Bounded Smoothness Set $\Delta(\varepsilon, M)$ | **DISPROVED** by exact-rational $C=3$ witnesses ($M=0$ & small $M>0$, tiny margins $0.003\%$–$0.020\%$); **PROVED** for non-positive pre-weights & $C=1$ (`CS-NT` $<$ `BJS`); $C=2$ open | 🧪 |
+| ECON-004 | `econ_004_did_minimax` | Modern Staggered-DiD Worst-Case Bias (`CS-NT` vs `BJS`) & Minimax-MSE Showdown under Pre-Trend-Bounded Smoothness Set $\Delta(\varepsilon, M)$ | **DISPROVED** by exact-rational $C=3$ witnesses ($M=0$ & small $M>0$, tiny margins $0.003\%$–$0.020\%$; under pinned $\delta_{g-1}=0$, 1B/2B reverse at stated $M$ and persist only at $M/2$ via exact $1/2$ rescaling); **PROVED** for non-positive pre-weights & $C=1$ (`CS-NT` $<$ `BJS`); $C=2$ open | 🧪 |
 
 *Badge legend (enforced by [`scripts/check_readme_verification.py`](scripts/check_readme_verification.py)): `✅` = exact-rational verified + externally audited (`APPROVED_FOR_MAIN`); `🧪` = exact-rational verified on `research`, awaiting external referee (`PENDING_EXTERNAL_AUDIT`); `⬜` = in progress.*
 
 ## Campaign ECON-004 Highlights
 
-- **Exact-Rational Resolution & Audit Log:** [`PROOF.md`](campaigns/econ_004_did_minimax/PROOF.md) | [`MORNING_REPORT.md`](campaigns/econ_004_did_minimax/MORNING_REPORT.md) | [`PRIOR_AUDIT.md`](campaigns/econ_004_did_minimax/PRIOR_AUDIT.md) | [`DEVIATIONS.md`](campaigns/econ_004_did_minimax/DEVIATIONS.md)
+- **Exact-Rational Resolution & Audit Trail:** [`PROOF.md`](campaigns/econ_004_did_minimax/PROOF.md) | [`MORNING_REPORT.md`](campaigns/econ_004_did_minimax/MORNING_REPORT.md) | [`PRIOR_AUDIT.md`](campaigns/econ_004_did_minimax/PRIOR_AUDIT.md) | [`DEVIATIONS.md`](campaigns/econ_004_did_minimax/DEVIATIONS.md) | [`HANDCHECKS.md`](campaigns/econ_004_did_minimax/HANDCHECKS.md) | [`LIMITS.md`](campaigns/econ_004_did_minimax/LIMITS.md)
 - **Specification & Oracle Anchors:** [`SPEC.md`](campaigns/econ_004_did_minimax/SPEC.md) | [`oracle.py`](campaigns/econ_004_did_minimax/oracle.py)
 - **Verification Ledger & Flagship Chart:** [`verification.json`](campaigns/econ_004_did_minimax/verification.json) | [`fig_econ_004_showdown.png`](campaigns/econ_004_did_minimax/fig_econ_004_showdown.png)
 
 ## Quick Verification
 
 ```bash
-.venv/bin/python -O campaigns/econ_004_did_minimax/verify.py
-.venv/bin/python scripts/check_readme_verification.py
+make all
 ```

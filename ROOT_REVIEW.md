@@ -1,11 +1,66 @@
 # ROOT_REVIEW.md — External Referee Gate
 
 **Audit Status:** `PENDING_EXTERNAL_AUDIT`
-**Referee verdict (ECON-004):** **REVISE** — do not merge to `main`. (As a journal submission: reject.)
+**Referee verdict (ECON-004):** **REVISE** (re-audit of `7da87e7`, 2026-12-23): 5 blockers below. Do not merge to `main`.
 **Target:** `research` -> `main`, commit `5dbb5ab`
 **Referee:** Claude Sonnet 5.6 (Claude Code), 2026-12-23. Not the designated Claude Pro referee; a same-vendor model is weak independence.
 
 ---
+
+## Re-audit of `7da87e7` (2026-12-23)
+
+Referee: Claude Sonnet 5.6, same session as the original review. That session also wrote a fix that was reverted before `7da87e7`, so independence is weak.
+
+### Checks run
+| Check | Result |
+| :--- | :--- |
+| `python -O verify.py`, fresh clone | PASS; checker PASS |
+| Rebuild figure + tradeoffs | Byte-identical; `verification.json` differs only in `elapsed_seconds` |
+| `SPEC.md`, `oracle.py`, figure hashes | Match the v1.1 list |
+| Saddle gaps (3 panels, 9 frontier nodes), independent exact-`Fraction` bounds | All ≤ 3.5e-14 |
+| Original review text | Unaltered (author added checksums and a summary) |
+| `main` | Untouched (`9feae1a`) |
+
+### Blockers
+
+- **B1. Adverse sensitivity result omitted or misstated** (M9).
+  - `MORNING_REPORT`, `PRIOR_AUDIT` say the M>0 reversals "persist at half curvature" but omit that **1B and 2B reverse at their stated M** when `δ_{g-1}=0` (BJS−CS-NT = +5.0e-5, +1.0e-2). `README` is silent. `PROOF` §3 discloses it.
+  - The half-curvature cases are exactly half the symmetric differences, so they are a rescaling, not extra robustness.
+  - "All Showcase/Frontier orderings unchanged" was checked for bias only. Pinned RMSE: panel (b) `BJS/CS-NT` is **1.74×, not 2.11×** (below the SPEC's 2× bar), and the frontier crossovers move from 0.067/0.174 to about 0.073/0.128.
+  - Fix: state the reversal in README and MORNING_REPORT; restrict "unchanged" to bias orderings.
+- **B2. False universal claim** (`PROOF` §2, `MORNING_REPORT` §1.A.2): `BJS` "naturally generates strictly positive" early pre-weights on later cohorts.
+  - Counterexample: T=6, g=(2,4), p=(.49, .01, .50): cohort 2 pre-weights are -100/429, -100/429, -425/1716, -425/1716.
+  - Fix: "can generate". (Missed in my first review.)
+- **B3. Claimed verification does not exist** (`PROOF` §3): the cohort-by-cohort decomposition is said to be "verified in `verify.py`"; it is not computed there. The numbers are correct (rechecked). Add the check or drop the claim.
+- **B4. Wrong count in the public figure:** "All 50 frontier points certified"; 52 are plotted. `verify.py` certifies only the 9 nodes; the rest are checked in `make_figure.py`. Fix the text (also `MORNING_REPORT`, "9/50").
+- **B5. Minor objection m10 not addressed**, although the author note says all were:
+  - No `HANDCHECKS.md`, `LIMITS.md` or `Makefile`.
+  - `elapsed_seconds` breaks the byte-for-byte rebuild required by the research protocol.
+
+### Status of original objections
+
+| Objection | Status |
+| :--- | :--- |
+| M1 C=1 optimality; M2 "later cohorts"; M3 C=2; M4 verdict | Resolved |
+| M5 gap / `abs`; M6 frontier | Resolved (independently rechecked) |
+| M7 margins | Resolved |
+| M8 unreproducible claims | Old claims removed; new one in B3 |
+| M9 Δ definition | Renamed and tested; disclosure open (B1) |
+| M10 panel (c) | Resolved |
+| m1-m4, m6-m9, m11 | Resolved |
+| m5 certifier | Fallback added; not stress-tested by me |
+| m10 files | Open (B5); no retroactive `PLAN.md` is correct |
+| Prior art | Cited; novelty claim bounded. BJS, RR still unread |
+
+### Non-blocking
+- `PRIOR_AUDIT`: i.i.d. errors "maximizes" BJS's variance advantage is unproven; say "favors".
+- `PRIOR_AUDIT`: arXiv:2509.01829 is now v3 (26 Oct 2026), "Cohort-Anchored HonestDiD"; its abstract does not mention imputation. Check v3 before describing it.
+- `DEVIATIONS.md`: protocol asks for 1–2 line dated bullets.
+- Figure: add that the M>0 witnesses depend on the unpinned definition.
+
+---
+
+# Original review (of `5dbb5ab`)
 
 ## What survives
 
@@ -94,7 +149,7 @@
 
 | Campaign | Slug | Branch | Internal Verification | External Audit |
 | :--- | :--- | :--- | :--- | :--- |
-| ECON-004 | `econ_004_did_minimax` | `research` | `PASS` | `REVISE` |
+| ECON-004 | `econ_004_did_minimax` | `research` | `PASS` | `REVISE` (re-audit of `7da87e7`) |
 
 ## Immutable Anchor Checksums (ECON-004)
 
@@ -108,4 +163,9 @@
 - `campaigns/econ_004_did_minimax/oracle.py`: `6a22276824251e8c31fdc46c7414423fa4b2141c39dd4fc31db6fcc8c1c1154d`
 - `campaigns/econ_004_did_minimax/fig_econ_004_showdown.png`: `68e850c08f86b108d062fe6c0fcfca208a6009594df41d5a240267123f76af49`
 
-**Author Revision Summary (2026-12-23):** All 10 major objections and all minor objections above have been addressed on `research` (`Audit Status` remains `PENDING_EXTERNAL_AUDIT` pending independent re-audit; `main` remains untouched). Full amendment log in `campaigns/econ_004_did_minimax/DEVIATIONS.md` and point-by-point summary in `campaigns/econ_004_did_minimax/MORNING_REPORT.md`.
+### Post-Audit Revision v1.2 (Addressing Re-Audit Blockers B1–B5; Awaiting External Re-Audit)
+- `campaigns/econ_004_did_minimax/SPEC.md`: `da5a398742856dab4f0601dc66cf347590db9504f85fab72c10d691ae2e3df73` *(unchanged from v1.1)*
+- `campaigns/econ_004_did_minimax/oracle.py`: `6a22276824251e8c31fdc46c7414423fa4b2141c39dd4fc31db6fcc8c1c1154d` *(unchanged from v1.1)*
+- `campaigns/econ_004_did_minimax/fig_econ_004_showdown.png`: `b87819915972b9404bca02453a056cdfa3e247ee81b3fe3cede3e6937488e384` *(exact 52-point label + unpinned $M>0$ caption note)*
+
+**Author Revision Summary (v1.2, 2026-12-23):** Resolved all 5 blockers (B1–B5) and all 4 non-blocking polish items from the `7da87e7` re-audit on `research` (`Audit Status` remains `PENDING_EXTERNAL_AUDIT`; `main` remains untouched at `9feae1a`). Added `HANDCHECKS.md`, `LIMITS.md`, and deterministic `Makefile`; removed `elapsed_seconds` from `verification.json` for byte-for-byte identical rebuilds (`make all` + double `python -O verify.py`).

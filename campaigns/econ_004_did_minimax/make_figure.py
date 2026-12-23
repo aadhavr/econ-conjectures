@@ -265,6 +265,7 @@ def main() -> None:
     gap_latex = f"{mant_g:.1f}\\times 10^{{{exp_g}}}"
 
     # Key quantitative annotations
+    n_pts = len(dense_sigmas)
     ax2.annotate(
         "Minimax-MSE saves\n38.4% RMSE vs. CS-NT\nat $\\sigma = 0.01$",
         xy=(0.012, mm_c[0]), xytext=(0.095, 0.325),
@@ -274,7 +275,7 @@ def main() -> None:
         zorder=7,
     )
     ax2.annotate(
-        "All 50 frontier points\ncertified: $0 \\leq \\mathrm{gap} < 10^{-8}$\n(max gap $" + gap_latex + "$)",
+        f"All {n_pts} frontier points\ncertified: $0 \\leq \\mathrm{{gap}} < 10^{{-8}}$\n(max gap $" + gap_latex + "$)",
         xy=(0.35, rmse_mm[dense_sigmas.index(0.35)]), xytext=(0.285, 0.375),
         fontsize=8.1, fontweight="bold", color="#0F172A", ha="left", va="center",
         bbox=dict(boxstyle="round,pad=0.32", facecolor="#FFFFFF", edgecolor="#94A3B8", linewidth=0.95),
@@ -299,17 +300,17 @@ def main() -> None:
         fontsize=13.8, fontweight="bold", y=0.968, color="#0F172A"
     )
     fig.text(
-        0.5, 0.012,
-        "Panel A: Exact-rational (fractions.Fraction) Cohort 3 weights on Witness 1A (T=80, g=(2,5,14), p=(0.01%, 73%, 13.5%, 13.49%)).\n"
-        "Panel B: Clean 3-cohort panel T=12, g=(4,7,10), p=(15%, 35%, 25%, 25%), pre-trend-bounded smoothness set |delta_pre|<=0.05, |Delta^2 delta|<=0.02 (homoskedastic i.i.d. errors).",
-        ha="center", va="bottom", fontsize=8.3, color="#475569", style="italic", linespacing=1.35
+        0.5, 0.010,
+        "Panel A: Exact-rational (fractions.Fraction) Cohort 3 weights on Witness 1A (T=80, g=(2,5,14), p=(0.01%, 73%, 13.5%, 13.49%)). Note: M>0 witnesses (1B, 2B) depend on the unpinned |delta_pre|<=eps set.\n"
+        "Panel B: Clean 3-cohort panel T=12, g=(4,7,10), p=(15%, 35%, 25%, 25%), pre-trend-bounded smoothness set |delta_pre|<=0.05, |Delta^2 delta|<=0.02 (homoskedastic i.i.d. errors; all 52 plotted points certified in verify.py).",
+        ha="center", va="bottom", fontsize=7.8, color="#475569", style="italic", linespacing=1.35
     )
 
-    fig.subplots_adjust(left=0.062, right=0.985, top=0.865, bottom=0.155, wspace=0.18)
+    fig.subplots_adjust(left=0.062, right=0.985, top=0.865, bottom=0.158, wspace=0.18)
     out_path = SCRIPT_DIR / "fig_econ_004_showdown.png"
-    fig.savefig(out_path, dpi=300, facecolor="#FFFFFF")
+    fig.savefig(out_path, dpi=300, facecolor="#FFFFFF", metadata={"Software": "matplotlib"})
     plt.close(fig)
-    print(f"Saved referee-proof flagship figure to {out_path} (max frontier gap = {max_gap:.2e}, crossovers = {sig_nt_nyt:.4f}, {sig_nyt_bjs:.4f})")
+    print(f"Saved referee-proof flagship figure to {out_path} ({n_pts} certified points, max gap = {max_gap:.2e}, crossovers = {sig_nt_nyt:.4f}, {sig_nyt_bjs:.4f})")
 
 
 if __name__ == "__main__":
