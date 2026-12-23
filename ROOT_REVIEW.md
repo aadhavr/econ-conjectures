@@ -1,9 +1,30 @@
 # ROOT_REVIEW.md — External Referee Gate
 
-**Audit Status:** `PENDING_EXTERNAL_AUDIT`
-**Referee verdict (ECON-004):** **REVISE** (re-audit of `ed0b789`, 2026-12-23): B1–B5 resolved; 2 text errors remain (B6, B7). Do not merge to `main`.
+**Audit Status:** `APPROVED_FOR_MAIN`
+**Referee verdict (ECON-004):** **PASS** (re-audit of `eef7ee2`, 2026-12-23): no blockers. Approved on 2026-12-23 at the repository owner's direction. Exact-rational verification (`fractions.Fraction`); no Lean or other proof-assistant formalization.
 **Target:** `research` -> `main`, commit `5dbb5ab`
 **Referee:** Claude Sonnet 5.6 (Claude Code), 2026-12-23. Not the designated Claude Pro referee; a same-vendor model is weak independence.
+
+---
+
+## Re-audit of `eef7ee2` (2026-12-23): PASS
+
+Same referee as below: it wrote the original review and a reverted fix, so it is not the independent referee `AGENTS.md` §1 describes. The repository owner accepted this review as sufficient for approval.
+
+| Check | Result |
+| :--- | :--- |
+| Fresh clone: `make venv && make all` | Exit 0; `git status` clean |
+| `SPEC.md`, `oracle.py`, figure hashes | Unchanged from v1.2 |
+| B1–B5 | Still resolved |
+| B6 (`HANDCHECKS.md` §5) | Resolved. Witness pinned paths are monotone in [−1, 0]; BJS<CS-NT at 41 grid values of M in [0, M/2] |
+| B7 (pinned ranges) | Resolved: 14.0%–36.1% and 5.6%–7.7% match |
+| Pinned 1B/2B signs (repo check is float-only) | Confirmed by referee in exact `Fraction` at M and M/2 |
+
+### Carried caveats (not blockers)
+- Margins of the C=3 witnesses are economically negligible; C=2 is open.
+- M>0 disproof depends on the unpinned set; it reverses under pinning at the stated M.
+- Minimax-MSE is float-certified; pinned sensitivity is float-only in the repo.
+- No pre-registration before `5dbb5ab`; BJS, RR and arXiv:2509.01829 not read in full.
 
 ---
 
@@ -178,7 +199,7 @@ Referee: Claude Sonnet 5.6, same session as the original review. That session al
 
 | Campaign | Slug | Branch | Internal Verification | External Audit |
 | :--- | :--- | :--- | :--- | :--- |
-| ECON-004 | `econ_004_did_minimax` | `research` | `PASS` | `REVISE` (re-audit of `ed0b789`) |
+| ECON-004 | `econ_004_did_minimax` | `research` | `PASS` | `PASS` (re-audit of `eef7ee2`) |
 
 ## Immutable Anchor Checksums (ECON-004)
 

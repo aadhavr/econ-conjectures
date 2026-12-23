@@ -6,7 +6,7 @@ An oracle-first theoretical and computational econometrics discovery repository 
 
 | Campaign | Slug | Conjecture / Problem | Verdict | Verified |
 | :--- | :--- | :--- | :--- | :---: |
-| ECON-004 | `econ_004_did_minimax` | Modern Staggered-DiD Worst-Case Bias (`CS-NT` vs `BJS`) & Minimax-MSE Showdown under Pre-Trend-Bounded Smoothness Set $\Delta(\varepsilon, M)$ | **DISPROVED** by exact-rational $C=3$ witnesses ($M=0$ & small $M>0$, tiny margins $0.003\%$–$0.020\%$; under pinned $\delta_{g-1}=0$, 1B/2B reverse at stated $M$ and persist at $M/2$ via witness-specific $1/2$ rescaling); **PROVED** for non-positive pre-weights & $C=1$ (`CS-NT` $<$ `BJS`); $C=2$ open | 🧪 |
+| ECON-004 | `econ_004_did_minimax` | Modern Staggered-DiD Worst-Case Bias (`CS-NT` vs `BJS`) & Minimax-MSE Showdown under Pre-Trend-Bounded Smoothness Set $\Delta(\varepsilon, M)$ | **DISPROVED** by exact-rational $C=3$ witnesses ($M=0$ & small $M>0$, tiny margins $0.003\%$–$0.020\%$; under pinned $\delta_{g-1}=0$, 1B/2B reverse at stated $M$ and persist at $M/2$ via witness-specific $1/2$ rescaling); **PROVED** for non-positive pre-weights & $C=1$ (`CS-NT` $<$ `BJS`); $C=2$ open | ✅ |
 
 *Badge legend (enforced by [`scripts/check_readme_verification.py`](scripts/check_readme_verification.py)): `✅` = exact-rational verified + externally audited (`APPROVED_FOR_MAIN`); `🧪` = exact-rational verified on `research`, awaiting external referee (`PENDING_EXTERNAL_AUDIT`); `⬜` = in progress.*
 
