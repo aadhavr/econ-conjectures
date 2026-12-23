@@ -1,0 +1,133 @@
+{
+  "campaign": "econ_004_did_minimax",
+  "overall_status": "PASS",
+  "lean_toolchain": "leanprover/lean4:v4.37.0",
+  "allowed_axioms": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "theorem_count": 22,
+  "audited_theorems": {
+    "EconConjectures.DiD.IsBJS.variance_le": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.IsBJS.unique": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.admissible_csnt": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.admissible_minimaxBias": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.lemma1_cohort_weak_duality": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.lemma1_weak_duality": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.proposition1_curvature_floor": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.proposition1_minimaxBias_attains": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.proposition1_zero_eps_collapse": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.theorem1_nonpos_preweight_dominance": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.theorem1_c1_bjs_strict": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.worstCaseBias_eq_canonical_quadratic": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness3_csnt_bias": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness3_csnyt_bias": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness3_csnyt_lt_csnt": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness1_isBJS": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness1A_csnt_bias": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness1A_bjs_bias": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness1A_bjs_lt_csnt": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness1B_csnt_bias": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness1B_bjs_bias": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ],
+    "EconConjectures.DiD.witness1B_bjs_lt_csnt": [
+      "Classical.choice",
+      "Quot.sound",
+      "propext"
+    ]
+  },
+  "source_hashes": {
+    "EconConjectures.lean": "790036bf3241f0427938cbd879f1d020634271438af49041aa5d0e0ea8b0983e",
+    "EconConjectures/DiD/Counterexamples.lean": "73eb6194c80911de774c9743c9ef3cf021e505f40ac699c211a0ace561c27921",
+    "EconConjectures/DiD/Defs.lean": "69bdc259183fb9c837e1a8e803158ee0d174d393b2b267d8c2443da0982fa403",
+    "EconConjectures/DiD/Theorems.lean": "1c2f22f1d5e32dee6e28fd059cff9a9a559cb63b2df25f8ca9e44ef5fcac20d8",
+    "ProofAudit.lean": "7de657201adfda0ef8c917820808895bc0c485e7120d709b628d4abeab1afd10",
+    "lake-manifest.json": "cf9634e803731e71639f4a877453ac4459a39daf44b45e2e5a9771b3b39929df",
+    "lakefile.toml": "58cea3518a02503349a770f9e3eff5e1fa6e08a21ddd4280e4e1555f5481dbc2",
+    "lean-toolchain": "32041a819f6cae66777e74d0192fe085aca70cf6933c88130ce8a5a15166341e"
+  }
+}

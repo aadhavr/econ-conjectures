@@ -58,3 +58,30 @@
 | **Major #9** (Rambachan-Roth drift) | Clarified $\Delta(\varepsilon, M)$ as a *pre-trend-bounded smoothness set* distinct from pure RR $\Delta^{SD}(M)$ in `SPEC.md`, `PRIOR_AUDIT.md`, `PROOF.md`; added & verified pinned $\delta_{g-1}=0$ sensitivity check at $M=0$ and $M>0$. |
 | **Major #10** (misleading Panel (c)) | Replaced Panel (c) figure with new 2-panel flagship chart; reworded Panel (c) in text to disclose `-3.59` post-drift, `0.73` curvature floor, and `SD = 0.540` on `Minimax-MSE`. |
 | **Re-audit B6–B7 & Polish (`ed0b789`)** | **B6:** Restricted [`HANDCHECKS.md`](HANDCHECKS.md) §5 halving identity strictly to $M=0$ and witness-specific 1B/2B behavior (noting $\mathrm{WCB}_{\text{pin}}(\varepsilon, M/2) = \frac{1}{2}\mathrm{WCB}_{\text{sym}}(\varepsilon, M)$ fails in general for $M>0$). **B7:** Fixed pinned bias-reduction ranges in [`PROOF.md`](PROOF.md) §3 to exact `14.0%–36.1%` (showcases & frontier) and `5.6%–7.7%` (Witness 3). **Polish:** Added pinned [`../../requirements.txt`](../../requirements.txt) + `make venv` target, asserted pinned bias orderings in `verify.py` while documenting float64-only pinned sensitivity in [`LIMITS.md`](LIMITS.md), changed `"persist only at M/2"` $\to$ `"persist at M/2"`, and condensed [`DEVIATIONS.md`](DEVIATIONS.md) to strict 1–2 line dated bullets. |
+
+---
+
+## 3. Lean 4 Machine-Checked Formalization (`lean/`) — Scope & Audit Request
+
+A sorry-free Lean 4 + Mathlib formalization (`leanprover/lean4:v4.37.0`, Mathlib `v4.37.0`) has been added on `research` under [`../../lean/`](../../lean/) and audited automatically via [`../../lean/ProofAudit.lean`](../../lean/ProofAudit.lean) and [`../../scripts/verify_lean.sh`](../../scripts/verify_lean.sh) (`make lean`).
+
+- **Axiom & Kernel Discipline:** Zero `sorry`, zero `admit`, zero `native_decide` (no `Lean.ofReduceBool` / `Lean.trustCompiler`), zero custom axioms. Every formalized theorem depends **strictly** on standard Lean axioms `['Classical.choice', 'Quot.sound', 'propext']`, recorded with source SHA-256 hashes in [`../../lean/lean_verification.json`](../../lean/lean_verification.json) and enforced by [`../../scripts/check_readme_verification.py`](../../scripts/check_readme_verification.py) before any `✅` or `🟢` badge is permitted.
+
+### Exact Verification Boundary (Lean 4 vs. Python)
+
+| Result / Claim | Verification Layer | Artifact / Theorem Identifier |
+| :--- | :--- | :--- |
+| **Core Definitions & BJS BLUE Uniqueness** (`Panel`, `Admissible`, `IsBJS`, `IsBJS.variance_le`, `IsBJS.unique`, `admissible_csnt`, `Delta(eps, M)`, `worstCaseBias`) | **Lean 4 kernel** | [`Defs.lean`](../../lean/EconConjectures/DiD/Defs.lean) |
+| **Lemma 1** (Per-cohort & panel weak LP duality + `worstCaseBias_eq_of_primal_dual`) | **Lean 4 kernel** | [`Theorems.lean`](../../lean/EconConjectures/DiD/Theorems.lean) (`lemma1_cohort_weak_duality`, `lemma1_weak_duality`) |
+| **Proposition 1** (Universal curvature floor `B_min(M)`, closed-form `Minimax-Bias` attainment for all $\varepsilon \ge 0$, $\varepsilon = 0$ collapse) | **Lean 4 kernel** | [`Theorems.lean`](../../lean/EconConjectures/DiD/Theorems.lean) (`admissible_minimaxBias`, `proposition1_curvature_floor`, `proposition1_minimaxBias_attains`, `proposition1_zero_eps_collapse`) |
+| **Theorem 1** (Non-positive pre-weight dominance of `CS-NT` + strict `CS-NT < BJS` at $C = 1$ for all $\varepsilon > 0$) | **Lean 4 kernel** | [`Theorems.lean`](../../lean/EconConjectures/DiD/Theorems.lean) (`theorem1_nonpos_preweight_dominance`, `theorem1_c1_bjs_strict`) |
+| **Witness 3** ($C = 2, T = 4, M = 10$: `CS-NYT` $= \frac{620}{33} < \frac{58}{3} =$ `CS-NT`) | **Lean 4 kernel** + Python `Fraction` | [`Counterexamples.lean`](../../lean/EconConjectures/DiD/Counterexamples.lean) (`witness3_csnt_bias`, `witness3_csnyt_bias`, `witness3_csnyt_lt_csnt`) |
+| **Theorem 2 — Witness 1A** ($C = 3, T = 80, M = 0$: `IsBJS`, `BJS` $= \frac{1385275460}{22220757} < \frac{51312319}{822991} =$ `CS-NT`) | **Lean 4 kernel** + Python `Fraction` | [`Counterexamples.lean`](../../lean/EconConjectures/DiD/Counterexamples.lean) (`witness1_isBJS`, `witness1A_csnt_bias`, `witness1A_bjs_bias`, `witness1A_bjs_lt_csnt`) |
+| **Theorem 2 — Witness 1B** ($C = 3, T = 80, M = \frac{1}{2000}$: `IsBJS`, `BJS` $= \frac{209535882691}{3333113550} < \frac{310440744721}{4937946000} =$ `CS-NT`) | **Lean 4 kernel** + Python `Fraction` | [`Counterexamples.lean`](../../lean/EconConjectures/DiD/Counterexamples.lean) (`witness1B_csnt_bias`, `witness1B_bjs_bias`, `witness1B_bjs_lt_csnt`) |
+| **Witnesses 2A & 2B** ($C = 3, T = 200, p_0 = 1\%$, $M = 0$ & $M = 10^{-3}$), Showcase (a)–(c) fixed-estimator biases/variances, Witness 1A cohort decomposition, $C = 1$ `Minimax-Bias < CS-NT` instance, $C = 2$ all-nonpositive BJS pre-weight instance | **Python exact-rational** (`fractions.Fraction`) | [`verify.py`](verify.py) / [`verification.json`](verification.json) |
+| **Theorem 3 (`Minimax-MSE`)** saddle-point certification on Showcases (a)–(c) & all 52 frontier points (`0 <= mse_upper - mse_lower < 1e-8`), pinned-reference sensitivity, empirical search ledger ($T \le 20$) | **Python float64** (exact-master QP + HiGHS LP) | [`verify.py`](verify.py), [`map_tradeoffs.py`](map_tradeoffs.py), [`search_results.json`](search_results.json) |
+
+### External Referee Audit Question (`ROOT_REVIEW.md`)
+- `README.md` currently remains at badge `🟡` on `research` (and `main` is untouched) pending independent audit of the new `lean/` formalization.
+- **Recommended honest badge upon approval:** **`🟢`** (partial Lean 4 formalization covering all core symbolic worst-case bias theorems + flagship `Witness 3 / 1A / 1B` disproofs + Python exact-rational / certified QP frontier for `Witness 2A/2B` and `Theorem 3 Minimax-MSE`), rather than `✅`, unless the referee deems the core bias conjecture itself fully Lean-formalized.
+
