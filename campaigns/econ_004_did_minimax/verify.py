@@ -529,17 +529,29 @@ def verify_pinned_vs_symmetric_sensitivity() -> dict[str, Any]:
             "pinned_delta_g_minus_1_eq_0": {"CS-NT": pin_nt, "CS-NYT": pin_nyt, "BJS": pin_bjs, "BJS_minus_CSNT": pin_bjs - pin_nt},
         })
 
-    # Verify exact M=0 halving, 1B/2B sign reversal at stated M, and exact 1/2 rescaling at M/2
+    # Verify exact M=0 halving, 1B/2B sign reversal at stated M, and witness-specific 1/2 rescaling at M/2
     require(abs(rows[0]["pinned_delta_g_minus_1_eq_0"]["BJS"] - 0.5 * rows[0]["symmetric"]["BJS"]) < 1e-10, "Pinned M=0 halving check failed (1A)")
     require(rows[1]["pinned_delta_g_minus_1_eq_0"]["BJS_minus_CSNT"] > 0.0, "Expected 1B pinned sign reversal at M=1/2000")
     require(rows[4]["pinned_delta_g_minus_1_eq_0"]["BJS_minus_CSNT"] > 0.0, "Expected 2B pinned sign reversal at M=1/1000")
-    require(abs(rows[2]["pinned_delta_g_minus_1_eq_0"]["BJS_minus_CSNT"] - 0.5 * rows[1]["symmetric"]["BJS_minus_CSNT"]) < 1e-10, "Expected exact 1/2 rescaling for 1B at M/2")
-    require(abs(rows[5]["pinned_delta_g_minus_1_eq_0"]["BJS_minus_CSNT"] - 0.5 * rows[4]["symmetric"]["BJS_minus_CSNT"]) < 1e-10, "Expected exact 1/2 rescaling for 2B at M/2")
+    require(abs(rows[2]["pinned_delta_g_minus_1_eq_0"]["BJS_minus_CSNT"] - 0.5 * rows[1]["symmetric"]["BJS_minus_CSNT"]) < 1e-10, "Expected witness-specific 1/2 rescaling for 1B at M/2")
+    require(abs(rows[5]["pinned_delta_g_minus_1_eq_0"]["BJS_minus_CSNT"] - 0.5 * rows[4]["symmetric"]["BJS_minus_CSNT"]) < 1e-10, "Expected witness-specific 1/2 rescaling for 2B at M/2")
+
+    # Explicitly assert preserved fixed-estimator bias orderings under pinning (float64 LP checks)
+    def _rank_order(d: dict[str, float]) -> list[str]:
+        return sorted(("CS-NT", "CS-NYT", "BJS"), key=lambda k: d[k])
+
+    for idx in (6, 7, 8, 9, 10):  # Witness 3, Panels (a)-(c), Frontier
+        require(
+            _rank_order(rows[idx]["symmetric"]) == _rank_order(rows[idx]["pinned_delta_g_minus_1_eq_0"]),
+            f"Pinned bias ordering mismatch on {rows[idx]['label']}",
+        )
 
     # Pinned RMSE impact on Panel (b) and Frontier crossovers
     pb = o.PanelSpec(10, (8, 9), (Fraction(4, 10), Fraction(3, 10), Fraction(3, 10)))
     r_nt_b_pin = float(np.sqrt(rows[8]["pinned_delta_g_minus_1_eq_0"]["CS-NT"] ** 2 + 0.04 ** 2 * o.variance_float(pb, o.weights_cs_nt_float(pb))))
     r_bjs_b_pin = float(np.sqrt(rows[8]["pinned_delta_g_minus_1_eq_0"]["BJS"] ** 2 + 0.04 ** 2 * o.variance_float(pb, o.weights_bjs_float(pb))))
+    bjs_over_csnt_b_pin = r_bjs_b_pin / r_nt_b_pin
+    require(1.73 < bjs_over_csnt_b_pin < 1.75, f"Unexpected pinned Panel (b) BJS/CS-NT RMSE ratio: {bjs_over_csnt_b_pin}")
 
     fp = o.PanelSpec(12, (4, 7, 10), (Fraction(3, 20), Fraction(7, 20), Fraction(5, 20), Fraction(5, 20)))
     v_nt_f = o.variance_float(fp, o.weights_cs_nt_float(fp))
@@ -550,13 +562,15 @@ def verify_pinned_vs_symmetric_sensitivity() -> dict[str, Any]:
     bp_bjs = rows[10]["pinned_delta_g_minus_1_eq_0"]["BJS"]
     pin_sig_12 = float(np.sqrt((bp_nyt ** 2 - bp_nt ** 2) / (v_nt_f - v_nyt_f)))
     pin_sig_23 = float(np.sqrt((bp_bjs ** 2 - bp_nyt ** 2) / (v_nyt_f - v_bjs_f)))
+    require(0.072 < pin_sig_12 < 0.074 and 0.126 < pin_sig_23 < 0.129, f"Unexpected pinned frontier crossovers: {pin_sig_12}, {pin_sig_23}")
 
     return {
+        "certification_mode": "float64_highs_lp",
         "cases": rows,
         "pinned_rmse_impacts": {
             "panel_b_csnt_rmse": r_nt_b_pin,
             "panel_b_bjs_rmse": r_bjs_b_pin,
-            "panel_b_bjs_over_csnt_rmse": r_bjs_b_pin / r_nt_b_pin,
+            "panel_b_bjs_over_csnt_rmse": bjs_over_csnt_b_pin,
             "frontier_csnt_to_csnyt_sigma": pin_sig_12,
             "frontier_csnyt_to_bjs_sigma": pin_sig_23,
         },

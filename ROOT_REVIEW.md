@@ -1,9 +1,38 @@
 # ROOT_REVIEW.md — External Referee Gate
 
 **Audit Status:** `PENDING_EXTERNAL_AUDIT`
-**Referee verdict (ECON-004):** **REVISE** (re-audit of `7da87e7`, 2026-12-23): 5 blockers below. Do not merge to `main`.
+**Referee verdict (ECON-004):** **REVISE** (re-audit of `ed0b789`, 2026-12-23): B1–B5 resolved; 2 text errors remain (B6, B7). Do not merge to `main`.
 **Target:** `research` -> `main`, commit `5dbb5ab`
 **Referee:** Claude Sonnet 5.6 (Claude Code), 2026-12-23. Not the designated Claude Pro referee; a same-vendor model is weak independence.
+
+---
+
+## Re-audit of `ed0b789` (2026-12-23)
+
+Same referee and independence caveat as below.
+
+| Item | Status | Evidence (fresh clone) |
+| :--- | :--- | :--- |
+| B1 pinned disclosure | Resolved | README, MORNING_REPORT, PRIOR_AUDIT, PROOF, LIMITS state the 1B/2B reversal and RMSE shifts |
+| B2 universal BJS claim | Resolved | "can generate" + counterexample checked in `verify.py` |
+| B3 decomposition check | Resolved | `verify_witness_cohort_decompositions`, exact `Fraction` |
+| B4 point count | Resolved | Figure says 52; `verify.py` certifies all 52 |
+| B5 files and rebuild | Resolved | `make all PYTHON=<existing venv>` exits 0; `git status` clean afterwards |
+
+`SPEC.md` and `oracle.py` unchanged; figure hash matches; `main` at `9feae1a`.
+
+### Remaining blockers
+- **B6. False general identity** (`HANDCHECKS.md` §5).
+  - "For any" pinned δ, `2δ−κ` has pre-period range ≤ 2ε: false. δ_pre=(−1, 1, 0), ε=1 gives (−2, 2, 0).
+  - `pin(ε, M/2) = ½·sym(ε, M)` fails in 339 of 4,344 random cases (e.g., T=10, g=(2,8), p=(5/22, 9/22, 4/11), M=2, CS-NYT: 17.2203 vs 16.9056).
+  - It does hold on the witnesses (numerically) and at M=0. Fix: restrict §5 to those.
+- **B7. Wrong range** (`PROOF.md` §3, item 3): pinned biases are not "15%–36% smaller". Actual: 14.0%–36.1% on showcases and frontier, 5.6%–7.7% on Witness 3. Present since `7da87e7`; I missed it.
+
+### Non-blocking
+- `make all` needs a `.venv` that a fresh clone lacks, and no file pins numpy, scipy or matplotlib.
+- Pinned sensitivity is float-only; bias orderings and pinned RMSE values are recorded, not asserted. Say so in `LIMITS.md`.
+- "Persist only at M/2" (README and others): say "persist at M/2"; smaller M is not excluded.
+- `DEVIATIONS.md` bullets still exceed 1–2 lines.
 
 ---
 
@@ -149,7 +178,7 @@ Referee: Claude Sonnet 5.6, same session as the original review. That session al
 
 | Campaign | Slug | Branch | Internal Verification | External Audit |
 | :--- | :--- | :--- | :--- | :--- |
-| ECON-004 | `econ_004_did_minimax` | `research` | `PASS` | `REVISE` (re-audit of `7da87e7`) |
+| ECON-004 | `econ_004_did_minimax` | `research` | `PASS` | `REVISE` (re-audit of `ed0b789`) |
 
 ## Immutable Anchor Checksums (ECON-004)
 
@@ -169,3 +198,5 @@ Referee: Claude Sonnet 5.6, same session as the original review. That session al
 - `campaigns/econ_004_did_minimax/fig_econ_004_showdown.png`: `b87819915972b9404bca02453a056cdfa3e247ee81b3fe3cede3e6937488e384` *(exact 52-point label + unpinned $M>0$ caption note)*
 
 **Author Revision Summary (v1.2, 2026-12-23):** Resolved all 5 blockers (B1–B5) and all 4 non-blocking polish items from the `7da87e7` re-audit on `research` (`Audit Status` remains `PENDING_EXTERNAL_AUDIT`; `main` remains untouched at `9feae1a`). Added `HANDCHECKS.md`, `LIMITS.md`, and deterministic `Makefile`; removed `elapsed_seconds` from `verification.json` for byte-for-byte identical rebuilds (`make all` + double `python -O verify.py`).
+
+**Author Revision Summary (v1.3, 2026-12-23):** Resolved remaining blockers B6–B7 and all 4 non-blocking polish items from the `ed0b789` re-audit on `research` (`SPEC.md`, `oracle.py`, and `fig_econ_004_showdown.png` unchanged; `Audit Status` remains `PENDING_EXTERNAL_AUDIT`; `main` remains untouched at `9feae1a`). Restricted `HANDCHECKS.md` §5 halving claim to $M=0$ and witness-specific 1B/2B behavior; corrected `PROOF.md` §3 pinned reduction ranges to `14.0%–36.1%` (showcases & frontier) and `5.6%–7.7%` (Witness 3); added pinned `requirements.txt` + `make venv`, asserted pinned bias orderings & RMSE checks in `verify.py` while noting float64-only pinned sensitivity in `LIMITS.md`, replaced `"persist only at M/2"` with `"persist at M/2"`, and tightened `DEVIATIONS.md` bullets to 1–2 lines.

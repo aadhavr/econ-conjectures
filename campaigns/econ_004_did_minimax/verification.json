@@ -1182,6 +1182,7 @@
     "passed": true
   },
   "pinned_vs_symmetric_sensitivity": {
+    "certification_mode": "float64_highs_lp",
     "cases": [
       {
         "label": "Witness 1A (M=0)",
