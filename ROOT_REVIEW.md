@@ -1,9 +1,33 @@
 # ROOT_REVIEW.md — External Referee Gate
 
 **Audit Status:** `APPROVED_FOR_MAIN`
-**Referee verdict (ECON-004):** **PASS** (re-audit of `eef7ee2`, 2026-12-23): no blockers. Approved on 2026-12-23 at the repository owner's direction. Exact-rational verification (`fractions.Fraction`); no Lean or other proof-assistant formalization.
-**Target:** `research` -> `main`, commit `5dbb5ab`
+**Referee verdict (ECON-004):** **PASS** (Lean 4 audit of `6f6c8e0`, 2026-12-23): no blockers. Partial formalization (🟢).
+**Target:** `research` -> `main`, commit `6f6c8e0` plus this review commit
 **Referee:** Claude Sonnet 5.6 (Claude Code), 2026-12-23. Not the designated Claude Pro referee; a same-vendor model is weak independence.
+
+---
+
+## Lean 4 audit of `6f6c8e0` (2026-12-23): PASS
+
+| Check | Result |
+| :--- | :--- |
+| `scripts/verify_lean.sh`, repo and fresh clone | Exit 0; 22 theorems; only `propext`, `Classical.choice`, `Quot.sound` (clone reused downloaded Mathlib packages) |
+| `leanchecker` on `Defs`, `Theorems`, `Counterexamples` | Exit 0 |
+| Kernel bypasses (`set_option`, custom `macro`/`elab`/`notation`, `opaque`, `extern`) | None found by grep |
+| `make all`, repo and fresh clone (existing `.venv`) | Exit 0; `git status` clean |
+| `Panel`, `Admissible`, `variance`, `InDelta` vs `SPEC.md` §§1–3, 5 | Match (`p` real, a generalization) |
+| `weightsCSNT`, `weightsCSNYT` vs §4 | Match |
+| `worstCaseBias` (`sSup`) | Not vacuous: `bias_bddAbove` holds for every `W`; set nonempty for `ε, M ≥ 0` |
+| `IsBJS` vs §4 | Normal equations; proved to be the unique variance minimizer, `SPEC.md`'s equivalent definition |
+| `witness1_isBJS` | Proves `IsBJS` for `witness1BJS`. Literals equal a separate exact `Fraction` solve of the §4 weighted OLS and `oracle.weights_bjs_exact` |
+| Witness 1A/1B biases | All four values reproduced by the same separate code; match `verification.json` |
+
+### Not covered by Lean (not blockers)
+- Witnesses 2A/2B, `Minimax-MSE` and the frontier, pinned sensitivity: Python only.
+- Uniqueness of `Minimax-Bias` (Proposition 1) is not formalized.
+- OLS argmin ⇔ `IsBJS` is not formalized; existence of `IsBJS` weights is proved only for `C = 1` and Witness 1.
+- Witness 3 is `CS-NYT < CS-NT`; it does not bear on `BJS`.
+- `verify_lean.sh` scan would miss `set_option debug.skipKernelTC`; `make all` does not run Lean.
 
 ---
 
@@ -199,7 +223,7 @@ Referee: Claude Sonnet 5.6, same session as the original review. That session al
 
 | Campaign | Slug | Branch | Internal Verification | External Audit |
 | :--- | :--- | :--- | :--- | :--- |
-| ECON-004 | `econ_004_did_minimax` | `research` | `PASS` | `PASS` (re-audit of `eef7ee2`) |
+| ECON-004 | `econ_004_did_minimax` | `research` | `PASS` | `PASS` (Lean audit of `6f6c8e0`) |
 
 ## Immutable Anchor Checksums (ECON-004)
 

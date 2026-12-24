@@ -8,7 +8,7 @@ Curated by Aadhav Rajesh with Gemini 4 Neon and Claude audits.
 
 | Problem | Verification |
 | :--- | :---: |
-| 1. [Staggered-DiD worst-case bias (`CS-NT` vs. `BJS`) and Minimax-MSE](campaigns/econ_004_did_minimax/PROOF.md) | 🟡 |
+| 1. [Staggered-DiD worst-case bias (`CS-NT` vs. `BJS`) and Minimax-MSE](campaigns/econ_004_did_minimax/PROOF.md) | 🟢 |
 
 ![Staggered-DiD Worst-Case Bias Mechanism and Certified Minimax-RMSE Frontier](campaigns/econ_004_did_minimax/fig_econ_004_showdown.png)
 
@@ -29,6 +29,7 @@ Reproduce every exact-rational certificate, figure, and receipt byte-for-byte fr
 
 ```bash
 make venv && make all
+make lean   # Lean 4 proofs and axiom audit (needs elan)
 ```
 
 ## Layout
@@ -40,6 +41,7 @@ make venv && make all
 
 ## Precise scope
 
+- Lean 4 ([`lean/`](lean/)) covers Lemma 1, Proposition 1 (without uniqueness), Theorem 1 and Witnesses 1A/1B/3. Witnesses 2A/2B, Minimax-MSE, the RMSE frontier and pinned sensitivity are Python-only.
 - Results on `ECON-004` use the pre-trend-bounded smoothness set $\Delta(\varepsilon, M)$ ($|\delta_{c,t}| \le \varepsilon$ for $t < g_c$ and $|\Delta^2 \delta_{c,t}| \le M$), distinct from pure Rambachan–Roth $\Delta^{\mathrm{SD}}(M)$ with pinned $\delta_{c, g_c - 1} = 0$.
 - The $C = 3$ counterexamples (`BJS < CS-NT`) are exact in `fractions.Fraction` but economically tiny ($\approx 0.01\%$–$0.02\%$ at $M = 0$, long horizons $T \in \{80, 200\}$, small $M/\varepsilon$). Under reference pinning ($\delta_{c, g_c - 1} = 0$), $M = 0$ witnesses survive while positive-$M$ witnesses 1B/2B reverse at their stated $M$ (persisting at $M/2$).
 - Variance and RMSE frontiers assume balanced panels with homoskedastic, serially uncorrelated errors. Full caveats are in [`LIMITS.md`](campaigns/econ_004_did_minimax/LIMITS.md) and [`ROOT_REVIEW.md`](ROOT_REVIEW.md).
